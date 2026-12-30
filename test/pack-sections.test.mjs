@@ -1,7 +1,7 @@
 // A pack's section in CLAUDE.md holds lines the project fills in. Writing the
-// section again must keep what the project wrote. A trial on a project copy
-// re-applied two packs and found a blank `[TODO]` back over every filled-in
-// line; the first test here repeats that trial with the packs as shipped.
+// section again must keep what the project wrote. Replacing the block would
+// put a blank `[TODO]` back over every filled-in line; the first test here
+// re-applies two packs as shipped to a filled-in project and checks for that.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ function project(names) {
   return dir;
 }
 
-test('re-applying two packs keeps every filled-in line (the trial that blanked them)', () => {
+test('re-applying two packs keeps every filled-in line', () => {
   const dir = project(['app', 'devdash']);
   const file = path.join(dir, 'CLAUDE.md');
   const shipped = placeholderLines(read(file)).length;
@@ -90,15 +90,47 @@ test('a placeholder is written only where nothing was filled in', () => {
 });
 
 test('a filled-in line keeps the lines indented beneath it', () => {
-  const section = '## Demo pack\n\n- Environments: [TODO: name and address each]\n- Owner: [TODO: who]\n';
+  const section = '## Demo pack\n\n- Environments: [TODO: name and address each]\n- Owner: [TODO: who]\n- Region: [TODO: where]\n';
   const start = packs.insertClaudeSection(SKELETON, 'demo', section);
-  const fill = '- Environments:\n  - local: http://localhost:4000\n  - production: https://example.invalid';
-  const filled = start.replace('- Environments: [TODO: name and address each]', fill);
+  // Two filled-in lines next to each other, so the nested list can only stay
+  // under the right one if it is carried with it.
+  const fill = '- Environments:\n  - local: http://localhost:4000\n  - production: https://example.invalid\n- Owner: the project lead';
+  const filled = start.replace('- Environments: [TODO: name and address each]\n- Owner: [TODO: who]', fill);
 
   const r = packs.mergeClaudeSection(filled, 'demo', section);
   assert.ok(r.content.includes(fill), 'the nested list under the label should be kept');
-  assert.match(r.content, /- Owner: \[TODO: who\]/);
+  assert.match(r.content, /- Region: \[TODO: where\]/);
   assert.equal(r.content, filled);
+  assert.deepEqual(r.unrecognised, [], 'the nested lines belong to the filled-in line, not to unknown text');
+  assert.equal(r.kept, 2);
+});
+
+test('lines written at the same indent under a filled-in line stay under it', () => {
+  const section = '## Demo pack\n\n- Environments: [TODO: name each]\n- Owner: [TODO: who]\n\nA rule the framework owns.\n';
+  const start = packs.insertClaudeSection(SKELETON, 'demo', section);
+  const fill = '- Environments: two\n- local: http://localhost:4000\n- production: https://example.invalid\n- Owner: the project lead';
+  const filled = start.replace('- Environments: [TODO: name each]\n- Owner: [TODO: who]', fill);
+
+  const r = packs.mergeClaudeSection(filled, 'demo', section);
+  assert.equal(r.content, filled);
+  assert.equal(r.unrecognised.length, 2, 'still reported as lines the shipped section does not have');
+});
+
+test('a block keeps Windows line endings and trailing spaces', () => {
+  const section = '## Demo pack\n\n- Owner: [TODO: who]\n\nA rule.\n';
+  const start = packs.insertClaudeSection(SKELETON, 'demo', section);
+  const filled = start.replace('- Owner: [TODO: who]', '- Owner: the project lead  \n  reached by chat').replace(/\n/g, '\r\n');
+
+  const r = packs.mergeClaudeSection(filled, 'demo', section);
+  assert.equal(r.content, filled, 'nothing changed, so nothing is rewritten');
+  const dir = tmpDir('sections-crlf');
+  write(path.join(dir, 'CLAUDE.md'), filled);
+  write(path.join(dir, 'new.md'), filled.replace(/\r\n/g, '\n').replace('A rule.', 'A reworded rule.'));
+  runNode(path.join(ROOT, 'bin', 'pack.js'), ['sections', '--from', path.join(dir, 'new.md'), '--into', path.join(dir, 'CLAUDE.md')], { cwd: dir });
+  const after = read(path.join(dir, 'CLAUDE.md'));
+  assert.match(after, /A reworded rule\./);
+  assert.doesNotMatch(after.replace(/\r\n/g, ''), /\n/, 'no line lost its Windows ending');
+  assert.ok(after.includes('- Owner: the project lead  \r\n'), 'the Markdown line break is kept');
 });
 
 test('a line that is only a placeholder keeps the list written in its place', () => {

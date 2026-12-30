@@ -1,7 +1,8 @@
 // One machine's details (operating system, shell) must not be written into
 // CLAUDE.md, which is committed and shared: the next person to run /preflight
-// would overwrite them, and a shared file once named an operating system only
-// one collaborator used. They go in CLAUDE.local.md, which git ignores.
+// would overwrite them, and until then the shared file would name an operating
+// system that only one collaborator uses. They go in CLAUDE.local.md, which
+// git ignores.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -137,4 +138,43 @@ test('the shipped CLAUDE.md and .gitignore already agree with the tool', () => {
   const r = run(dir, '--agent', 'An Agent');
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.equal(status(dir), '', 'a new project needs no shared change at all');
+});
+
+test('the lines taken out of the Environment section are printed', () => {
+  const shared = SHARED.replace('- OS: PlanNine 4', '- OS: production runs PlanNine; every script must be portable');
+  const dir = repo(shared);
+  const r = run(dir, '--agent', 'An Agent');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /Lines taken out/);
+  assert.match(r.stdout, /- OS: production runs PlanNine; every script must be portable/);
+  assert.match(r.stdout, /- Shell: rc/);
+});
+
+test('a CLAUDE.md with Windows line endings keeps them', () => {
+  const dir = repo(SHARED.replace(/\n/g, '\r\n'));
+  write(path.join(dir, 'CLAUDE.local.md'), '# Notes\r\nKept.\r\n');
+  const r = run(dir, '--agent', 'An Agent');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  for (const name of ['CLAUDE.md', 'CLAUDE.local.md']) {
+    const text = read(path.join(dir, name));
+    assert.doesNotMatch(text.replace(/\r\n/g, ''), /\n/, name + ' has no bare line feed');
+  }
+});
+
+test('in a linked worktree the details also reach the main checkout', () => {
+  const dir = repo();
+  const wt = path.join(tmpDir('machine-wt'), 'side');
+  git(dir, 'worktree', 'add', '-q', '-b', 'side', wt);
+  const r = run(wt, '--agent', 'An Agent');
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(read(path.join(wt, 'CLAUDE.local.md')), /- Agent: An Agent/);
+  assert.match(read(path.join(dir, 'CLAUDE.local.md')), /- Agent: An Agent/);
+  assert.doesNotMatch(status(dir), /CLAUDE\.local\.md/);
+
+  // A second, new worktree finds the details through the main checkout.
+  const wt2 = path.join(tmpDir('machine-wt2'), 'other');
+  git(dir, 'worktree', 'add', '-q', '-b', 'other', wt2);
+  const shown = run(wt2, '--show');
+  assert.match(shown.stdout, /- Agent: An Agent/);
+  assert.match(shown.stdout, /main checkout/);
 });

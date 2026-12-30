@@ -11,6 +11,12 @@ import { ROOT, read } from './helpers.mjs';
 
 const manifest = JSON.parse(read(path.join(ROOT, '.framework-manifest.json')));
 
+// Which files ship is read from git. In a copy that is not a git checkout
+// (a downloaded archive), the checks that need that list are skipped.
+let inCheckout = true;
+try { execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: ROOT, stdio: 'ignore' }); } catch { inCheckout = false; }
+const needsGit = inCheckout ? false : 'not a git checkout, so the list of shipped files cannot be read';
+
 // Files a project receives: everything tracked except the framework's own
 // development files, its history and its tests.
 function shippedFiles() {
@@ -21,7 +27,7 @@ function shippedFiles() {
     .filter((f) => fs.existsSync(path.join(ROOT, f)));
 }
 
-test('the link script is gone and nothing that ships still points to it', () => {
+test('the link script is gone and nothing that ships still points to it', { skip: needsGit }, () => {
   assert.ok(!fs.existsSync(path.join(ROOT, '_dev', 'tools', 'setup-memory-symlink.sh')));
   const mentions = shippedFiles().filter((f) => read(path.join(ROOT, f)).includes('setup-memory-symlink'));
   assert.deepEqual(mentions, []);
@@ -33,7 +39,7 @@ test('/preflight does not offer to link or commit memory', () => {
 });
 
 test('the framework ships nothing under .claude/memory/ and never writes there', () => {
-  assert.deepEqual(shippedFiles().filter((f) => f.startsWith('.claude/memory/')), []);
+  if (inCheckout) assert.deepEqual(shippedFiles().filter((f) => f.startsWith('.claude/memory/')), []);
   // Still listed as the project's own, so a project that linked its memory
   // with an earlier version keeps a folder no update will touch.
   assert.ok(manifest.categories['project-owned'].includes('.claude/memory/'));

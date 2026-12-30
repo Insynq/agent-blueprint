@@ -18,11 +18,11 @@ Run the tool and report what it prints:
 node _dev/tools/machine-details.mjs --agent "<what you are, for example Claude Code>"
 ```
 
-It reads the operating system and shell from the machine, and writes them with the agent name and today's date into a marked block in `CLAUDE.local.md` at the project root. Claude Code loads that file alongside `CLAUDE.md`. Before writing, the tool makes sure git ignores the file, adding it to this clone's own exclude list if it has to, and it leaves anything else in the file alone.
+It reads the operating system and shell from the machine, and writes them with the agent name and today's date into a marked block in `CLAUDE.local.md` at the project root. Claude Code loads that file alongside `CLAUDE.md`. Before writing, the tool makes sure git ignores the file, adding it to this clone's own exclude list if it has to, and it leaves anything else in the file alone. In a linked worktree it also writes the block to the main checkout's `CLAUDE.local.md`, because a git-ignored file does not follow into a new worktree.
 
-Never write machine details into `CLAUDE.md`, by hand or otherwise. That file is committed and shared, so one machine's details there are overwritten by whoever runs preflight next, and until then they tell every other machine something false: one project's shared file named an operating system that only one collaborator used.
+Never write machine details into `CLAUDE.md`, by hand or otherwise. That file is committed and shared, so one machine's details there are overwritten by whoever runs preflight next, and until then they tell every other machine something false, such as an operating system that only one collaborator uses.
 
-- If `CLAUDE.md` still has an Environment section holding one machine's details from an earlier version of this skill, the tool replaces them with a one-line pointer that reads the same on every machine. Tell the user to commit that change once.
+- If `CLAUDE.md` still has an Environment section holding one machine's details from an earlier version of this skill, the tool replaces them with a one-line pointer that reads the same on every machine, and prints the lines it took out. Show the user those lines: one that every machine needs (a note about production, say) belongs elsewhere in `CLAUDE.md`. Tell the user to commit that change once.
 - If the tool says the section holds lines it does not recognise, leave the section alone and show the user what is there.
 - If the tool refuses, because `CLAUDE.local.md` is committed or cannot be ignored, report its message and record the details nowhere.
 

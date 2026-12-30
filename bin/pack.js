@@ -56,7 +56,7 @@ function printReports(reports, dryRun) {
     console.log('  ' + r.copied.length + ' file(s) added');
     if (r.overwritten.length) console.log('  ' + r.overwritten.length + ' overwritten: ' + r.overwritten.join(', '));
     if (r.kept.length) {
-      console.log('  ' + r.kept.length + ' existing file(s) differ and were kept (use --force to replace):');
+      console.log('  ' + r.kept.length + ' existing file(s) differ and were kept (--force replaces them, and also adds back every setting of this pack the project removed):');
       for (const k of r.kept) console.log('    ' + k);
     }
     for (const n of r.notes) console.log('  ' + n);
@@ -132,14 +132,20 @@ function sections(opts) {
 // Three-way settings merge for an update. See lib/settings-update.js.
 function settings(opts) {
   const read = (fp) => {
-    try { return JSON.parse(fs.readFileSync(fp, 'utf8')); } catch (err) { throw new packs.PackError('Invalid JSON in ' + fp + ': ' + err.message); }
+    try { return JSON.parse(fs.readFileSync(fp, 'utf8').replace(/^\uFEFF/, '')); } catch (err) { throw new packs.PackError('Invalid JSON in ' + fp + ': ' + err.message); }
   };
   const project = read(opts.into);
+  // Written back with the file's own indentation and line endings, so the
+  // diff shows only what changed.
+  const text = fs.readFileSync(opts.into, 'utf8');
+  const indentMatch = /\n([ \t]+)\S/.exec(text);
+  const indent = indentMatch ? indentMatch[1] : 2;
+  const eol = /\r\n/.test(text) ? '\r\n' : '\n';
   const result = settingsUpdate.mergeForUpdate({ project, target: read(opts.from), base: opts.base ? read(opts.base) : null });
   const tag = opts.dryRun ? '[dry run] ' : '';
   console.log(settingsUpdate.describe(result).map((l) => tag + l).join('\n'));
   if (JSON.stringify(result.merged) === JSON.stringify(project)) console.log(tag + 'Unchanged: ' + opts.into);
-  else if (!opts.dryRun) { fs.writeFileSync(opts.into, JSON.stringify(result.merged, null, 2) + '\n'); console.log('Wrote ' + opts.into); }
+  else if (!opts.dryRun) { fs.writeFileSync(opts.into, (JSON.stringify(result.merged, null, indent) + '\n').replace(/\n/g, eol)); console.log('Wrote ' + opts.into); }
   return 0;
 }
 

@@ -158,3 +158,39 @@ test('re-applying an installed pack does not put back a setting the project remo
   packs.applyPack({ sourceRoot: src, targetRoot: dir, name: 'demo', force: true });
   assert.deepEqual(JSON.parse(read(settingsFile)).permissions.ask, ['Bash(demo delete:*)']);
 });
+
+test('a removed hook stays removed when the framework adds a flag to its command', () => {
+  const hook = (cmd) => ({ hooks: [{ type: 'command', command: cmd }] });
+  const base = { hooks: { SessionStart: [hook('node "$CLAUDE_PROJECT_DIR"/_dev/tools/worktrees.mjs --hook')] } };
+  const target = { hooks: { SessionStart: [hook('node "$CLAUDE_PROJECT_DIR"/_dev/tools/worktrees.mjs --hook --stale-days 21')] } };
+  const project = { hooks: { SessionStart: [] } };
+
+  const r = settingsUpdate.mergeForUpdate({ project, target, base });
+  assert.deepEqual(r.merged.hooks.SessionStart, [], 'the hook the project removed does not come back');
+  assert.equal(r.added.length, 0);
+  assert.equal(r.declined.length, 1);
+
+  // A project that kept the hook as shipped gets the new flag.
+  const kept = settingsUpdate.mergeForUpdate({ project: base, target, base });
+  assert.deepEqual(kept.merged.hooks.SessionStart, target.hooks.SessionStart);
+});
+
+test('`pack.js settings` reads a byte-order mark, keeps tab indentation, and leaves a value that is not a list', () => {
+  const dir = tmpDir('settings-shape');
+  const project = { permissions: { allow: 'Bash', deny: ['Bash(sudo:*)'] }, hooks: { PreToolUse: [guard] } };
+  const into = path.join(dir, 'project.json');
+  write(into, '﻿' + JSON.stringify(project, null, '\t') + '\n');
+  const base = path.join(dir, 'base.json');
+  write(base, JSON.stringify({ permissions: { allow: [], deny: ['Bash(sudo:*)'] } }));
+  const from = path.join(dir, 'target.json');
+  write(from, JSON.stringify({ permissions: { allow: ['NewTool'], deny: ['Bash(sudo:*)', 'Bash(wipe:*)'] } }));
+
+  const r = runNode(path.join(ROOT, 'bin', 'pack.js'), ['settings', '--from', from, '--base', base, '--into', into]);
+  assert.equal(r.status, 0, r.stderr);
+  const after = read(into);
+  assert.match(after, /\n\t"permissions"/, 'tab indentation is kept');
+  const merged = JSON.parse(after);
+  assert.equal(merged.permissions.allow, 'Bash', 'a value that is not a list is left as it is');
+  assert.deepEqual(merged.permissions.deny, ['Bash(sudo:*)', 'Bash(wipe:*)']);
+  assert.match(r.stdout, /Not a list/);
+});

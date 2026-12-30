@@ -8,8 +8,13 @@
 //
 // Why not CLAUDE.md: that file is committed and shared. Machine details
 // written there are overwritten by whoever runs /preflight next, and until
-// then they tell every other machine something false. One project's shared
-// file named an operating system that only one collaborator used.
+// then they tell every other machine something false, such as an operating
+// system that only one collaborator uses.
+//
+// In a linked worktree the block is written to this worktree's file and to
+// the main checkout's, and --show falls back to the main checkout's file. A
+// git-ignored file does not follow into a new worktree, so without that each
+// new worktree would look as if /preflight had never run.
 //
 // What it does, in order:
 //   1. Refuses if CLAUDE.local.md is committed, or cannot be ignored. Nothing
@@ -20,8 +25,10 @@
 //      alone.
 //   4. If CLAUDE.md has an Environment section that still holds one machine's
 //      details, or the template's placeholder, replaces the body with a
-//      one-line pointer that reads the same on every machine. A section with
-//      anything else in it is left as it is and reported.
+//      one-line pointer that reads the same on every machine, and prints the
+//      lines it took out. A section with anything else in it is left as it
+//      is and reported.
+// A file with Windows line endings keeps them.
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -56,16 +63,36 @@ const top = git(['rev-parse', '--show-toplevel'], process.cwd());
 const root = top || process.cwd();
 const localPath = path.join(root, LOCAL);
 
+// The main checkout, when this is a linked worktree; otherwise null.
+function mainCheckout() {
+  if (!top) return null;
+  const first = (git(['worktree', 'list', '--porcelain'], root) || '').split('\n')[0] || '';
+  if (!first.startsWith('worktree ')) return null;
+  const main = first.slice('worktree '.length);
+  const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
+  return main && fs.existsSync(main) && !same(main, root) ? main : null;
+}
+const mainRoot = mainCheckout();
+const mainLocalPath = mainRoot && path.join(mainRoot, LOCAL);
+
+// The file's line ending, so a file written with Windows endings keeps them.
+const eolOf = (text) => (/\r\n/.test(text) ? '\r\n' : '\n');
+
 if (args.includes('--show')) {
-  const found = fs.existsSync(localPath) && BLOCK.exec(fs.readFileSync(localPath, 'utf8'));
-  if (!found) { console.log('No machine details recorded in ' + LOCAL + '. Run /preflight.'); process.exit(0); }
-  console.log(found[0].split('\n').slice(1, -1).join('\n'));
+  for (const [p, where] of [[localPath, ''], [mainLocalPath, ' (from the main checkout, ' + mainRoot + ')']]) {
+    const found = p && fs.existsSync(p) && BLOCK.exec(fs.readFileSync(p, 'utf8'));
+    if (found) {
+      console.log(found[0].split(/\r?\n/).slice(1, -1).join('\n') + where);
+      process.exit(0);
+    }
+  }
+  console.log('No machine details recorded in ' + LOCAL + '. Run /preflight.');
   process.exit(0);
 }
 
 // ---- 1 and 2: the file must be one git will never share ----
 
-function ensureIgnored() {
+function ensureIgnored(root) {
   if (!top) {
     // Not a git repository yet. Write only if a later `git add` would skip the file.
     const gi = path.join(root, '.gitignore');
@@ -85,12 +112,14 @@ function ensureIgnored() {
   const current = fs.existsSync(excludePath) ? fs.readFileSync(excludePath, 'utf8') : '';
   fs.writeFileSync(excludePath, current.replace(/\s*$/, current.trim() ? '\n' : '') + '# per-machine notes, never shared\n' + LOCAL + '\n');
   if (git(['check-ignore', '-q', '--', LOCAL], root) === null) {
-    fail('Git still does not ignore ' + LOCAL + ' after adding it to ' + exclude + '. Nothing was written. Check for a rule that re-includes it.');
+    fail('Git still does not ignore ' + LOCAL + ' after adding it to ' + exclude + '. ' + LOCAL + ' was not written, ' +
+      'but a line for it was added to ' + excludePath + '. Check for a rule that re-includes it.');
   }
   return 'added to ' + exclude + ' (local to this clone). Add ' + LOCAL + ' to .gitignore to ignore it for everyone';
 }
 
-const ignoredHow = ensureIgnored();
+const ignoredHow = ensureIgnored(root);
+if (mainRoot) ensureIgnored(mainRoot);
 
 // ---- 3: this machine's block ----
 
@@ -104,23 +133,31 @@ const details = [
   '- Shell: ' + shell,
   '- Captured: ' + today,
 ];
-const block = [START, '## This machine', ...details, END].join('\n');
+function writeBlock(file) {
+  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const eol = eolOf(before);
+  const block = [START, '## This machine', ...details, END].join(eol);
+  const after = BLOCK.test(before)
+    ? before.replace(BLOCK, () => block)
+    : (before.trim() ? before.replace(/\s*$/, eol + eol) : '') + block + eol;
+  fs.writeFileSync(file, after);
+}
 
-const before = fs.existsSync(localPath) ? fs.readFileSync(localPath, 'utf8') : '';
-const after = BLOCK.test(before)
-  ? before.replace(BLOCK, () => block)
-  : (before.trim() ? before.replace(/\s*$/, '\n\n') : '') + block + '\n';
-fs.writeFileSync(localPath, after);
-
+writeBlock(localPath);
 console.log('Recorded in ' + LOCAL + ' (' + ignoredHow + '):');
 console.log(details.join('\n'));
+if (mainLocalPath) {
+  writeBlock(mainLocalPath);
+  console.log('Also recorded in the main checkout\'s ' + LOCAL + ' (' + mainRoot + '), so new worktrees can find it.');
+}
 
 // ---- 4: the shared file keeps a neutral pointer at most ----
 
 const sharedPath = path.join(root, SHARED);
 if (fs.existsSync(sharedPath)) {
   const text = fs.readFileSync(sharedPath, 'utf8');
-  const lines = text.split('\n');
+  const eol = eolOf(text);
+  const lines = text.split(/\r?\n/);
   const head = lines.findIndex((l) => /^##\s+Environment\s*$/.test(l));
   if (head === -1) {
     console.log(SHARED + ': no Environment section; left as it is.');
@@ -134,10 +171,14 @@ if (fs.existsSync(sharedPath)) {
       console.log(SHARED + ': Environment section already points here; unchanged.');
     } else if (body.every((l) => machineLine.test(l) || placeholder.test(l))) {
       const tail = lines.slice(end);
-      const next = lines.slice(0, head + 1).concat([POINTER, ''], tail).join('\n');
+      const next = lines.slice(0, head + 1).concat([POINTER, ''], tail).join(eol);
       fs.writeFileSync(sharedPath, next);
       console.log(SHARED + ': the Environment section held ' + (body.some((l) => machineLine.test(l)) ? 'one machine\'s details' : 'a placeholder') +
         '; replaced with a pointer that reads the same on every machine. Commit that change once.');
+      // A line such as "- OS: production runs Linux" may be a note every
+      // machine needs, not one machine's details. Show what was taken out.
+      console.log('Lines taken out of the Environment section (move any that every machine needs elsewhere in ' + SHARED + '):');
+      for (const l of body) console.log('  ' + l);
     } else {
       console.log(SHARED + ': the Environment section holds lines this tool does not recognise; left as it is. ' +
         'Machine details do not belong there: move anything every machine needs elsewhere in the file, and tell the user.');

@@ -25,7 +25,7 @@
 ## Before opening a pull request
 
 ```bash
-npm test                                                 # the framework's own tests (node --test, no install needed)
+npm test                                                 # the framework's own tests (node --test, no install needed; two checks need a git checkout and are skipped without one)
 node bin/pack.js check                                   # packs valid, every file classified
 node .claude/hooks/check-edit.mjs .claude/skills/*/SKILL.md .claude/agents/*.md
 for f in bin/*.js lib/*.js; do node --check "$f"; done

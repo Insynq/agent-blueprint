@@ -71,7 +71,7 @@ An opening marker with no closing marker, or blocks nested inside each other, ca
 
 Never replaced. Build a merged version and show it as a diff:
 
-- **Pack sections.** Do not replace a `<!-- pack:<name> -->` block by hand. A block holds lines the project filled in, and replacing it with the target's block puts a blank `[TODO]` back over every one of them, which is what a trial on a filled-in project copy showed. Copy the project's file into the temporary directory and let the tool rewrite the blocks there:
+- **Pack sections.** Do not replace a `<!-- pack:<name> -->` block by hand. A block holds lines the project filled in, and replacing it with the target's block puts a blank `[TODO]` back over every one of them. Copy the project's file into the temporary directory and let the tool rewrite the blocks there:
 
   ```bash
   cp CLAUDE.md <tmp>/merge/CLAUDE.md
@@ -101,6 +101,8 @@ What it does with each entry, in `permissions`, each hook event, `env` and any o
 - **In the base, gone from the target, still in the project:** the framework stopped shipping it. Kept, and listed. Propose removing it and say why; remove it only if the user agrees.
 - **A hook the project left exactly as the base had it,** where the target changed a detail such as a timeout: refreshed to the target's.
 - **Everything the project added or changed:** stays as it is.
+
+Entries are matched by their text. A hook is matched by its matcher and the script file its command runs, so a flag added upstream does not bring back a hook the project removed. A permission is matched by its exact text: if the framework respells one the project removed (say `Bash(sudo:*)` becomes `Bash(sudo *)`), the new spelling shows as new. Before adding an entry listed as new, check whether it is a respelling of one listed as left out, and if so ask the user instead of adding it.
 
 Without a base, leave `--base` out. Nothing can then be shown to be new, so the tool adds nothing and lists every entry the project lacks. Show the list and let the user pick; an entry they do not pick is not added.
 
