@@ -9,7 +9,7 @@
 // Copies the core (everything the manifest classifies as framework-managed,
 // hybrid or project-owned), applies the named packs, stamps
 // .framework-version, and runs `git init`. Framework-development files
-// (bin/, lib/, packs/, framework-dev/) are left behind, so the new project
+// (bin/, lib/, packs/) are left behind, so the new project
 // contains only what it will use.
 //
 // For an existing repository, use `npx @insynq/agent-blueprint init` instead.

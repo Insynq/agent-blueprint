@@ -99,7 +99,7 @@ What you are trusting: the `@insynq` npm scope and the public GitHub repository 
 
 ## Working on the framework itself
 
-See `CONTRIBUTING.md`. `framework-dev/` holds the specs, investigations and 0.x documents behind the current design. `FRAMEWORK_CHANGELOG.md` records each release.
+See `CONTRIBUTING.md`. `FRAMEWORK_CHANGELOG.md` records each release. Internal specs and investigations are kept outside this repository.
 
 ## License
 

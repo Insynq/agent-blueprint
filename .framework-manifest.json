@@ -19,7 +19,7 @@
       "version is the framework release version (semver, no v prefix). manifest_schema_version is the schema version of THIS file's structure and bumps independently.",
       "canonical_url is a full https URL. github_owner and github_repo are provided explicitly to avoid URL parsing in consumers.",
       "packs lists the optional packs shipped under packs/<name>/. A pack carries its own manifest fragment in pack.json; applying a pack merges that fragment into the project's copy of this file.",
-      "packs/ and framework-dev/ never ship as-is: the installer flattens selected packs onto the tree and removes packs/."
+      "packs/ never ships as-is: the installer flattens selected packs onto the tree and removes packs/."
     ],
     "category_defaults": {
       "framework-managed": "overwrite-with-backup",
@@ -75,7 +75,6 @@
       "LICENSE",
       "README.md",
       "bin/",
-      "framework-dev/",
       "lib/",
       "package-lock.json",
       "package.json",

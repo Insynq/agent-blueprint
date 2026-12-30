@@ -7,7 +7,6 @@
 | `CLAUDE.md`, `.claude/`, `docs/`, `_dev/`, `.github/` | The core, exactly as a project receives it | Yes |
 | `packs/<name>/` | Optional packs: `pack.json`, a `files/` tree rooted at the project root, and `CLAUDE.section.md` | When selected |
 | `bin/`, `lib/` | The installer (`init.js`), new-project scaffolder (`create.js`) and pack tool (`pack.js`) | No |
-| `framework-dev/` | Specs, investigations and retired 0.x documents | No |
 | `.framework-manifest.json` | Who owns each shipped path, and what happens on conflict | Yes |
 
 `CLAUDE.md` at the root is the template a project receives, so it is full of `[TODO]` markers. That is intended.
