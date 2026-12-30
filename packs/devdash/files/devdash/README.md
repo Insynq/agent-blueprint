@@ -125,7 +125,7 @@ On the page the owner clicks an option or "Something else" and writes their own,
 ```json
 {
   "id": "2026-03-04-checkout",
-  "owner": "Chris",
+  "owner": "Owner",
   "answers": {
     "P1": { "pick": "A", "label": "Skip the card step", "own": "", "note": "But not until the import is fixed.",
             "asked": "Should a zero-total order ask for a card?", "recommended": "A", "at": "2026-03-04T17:50:31.000Z" }
@@ -182,7 +182,7 @@ The results file, written only by the dash:
 ```json
 {
   "id": "checkout-2026-03-05-web",
-  "owner": "Chris",
+  "owner": "Owner",
   "state": "finished",
   "startedAt": "2026-03-05T17:10:02.000Z",
   "finishedAt": "2026-03-05T17:22:40.000Z",

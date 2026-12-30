@@ -3,8 +3,8 @@
 // turn of a session transcript, and flag sources the output CLAIMED but that were
 // never in context (the "synthesis trusts a self-report" signal, made testable).
 //
-// Why this exists: the kai verification investigation's highest-value, cheapest
-// idea (findings doc §7) was to capture which files were actually in context at
+// Why this exists: an earlier verification investigation's highest-value, cheapest
+// idea was to capture which files were actually in context at
 // the moment of a wrong output — converting "the agent trusted a self-report"
 // from an argument into something checkable. The raw data already exists in
 // session transcripts (per OC_KB_08); this is the extraction/analysis layer.
