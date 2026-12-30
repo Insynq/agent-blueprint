@@ -21,7 +21,7 @@ Walk the template's sections in the template's order and build the merged file f
 
 **Pack sections.** The template carries a `packs:start` and `packs:end` marker pair, and each installed pack has a block between them. Keep those blocks exactly as shipped. If a pack named in `.framework-packs.json` has no block, re-apply the pack (`bin/pack.js add` is safe to repeat) or tell the user it is missing.
 
-**Environment.** Carry over the project's block if it has one. Otherwise leave the marker for `/preflight`.
+**Environment.** Take the template's line, which points to `CLAUDE.local.md`. Do not carry over the operating system, shell, agent or capture-date lines from the project's file: they describe one machine, and in a shared file they are wrong for every other one. `/preflight` records them per machine in that git-ignored file. List those lines as replaced by framework text. Anything else the project wrote under that heading is project content and is placed like the rest.
 
 **Project sections the template has no place for.** Never drop these. For each, propose one of three things and let the user choose:
 

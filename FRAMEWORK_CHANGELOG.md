@@ -13,7 +13,30 @@ Versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-[Changes pending release land here.]
+Update safety: three places where an update or a setup step wrote over what a project had written, a worktree tool that could delete unpushed work, and the memory link.
+
+### Added
+- **`_dev/tools/machine-details.mjs`**: writes this machine's agent, operating system and shell to `CLAUDE.local.md`, which git ignores, and refuses if that file is committed.
+- **`bin/pack.js sections`** and **`bin/pack.js settings`**: the two merges `/update-framework` used to do by hand, now done by a script on a copy of the project's file.
+- **A keep list for worktrees**: `.claude/worktrees.keep`, one branch name, folder name or path per line. `_dev/tools/worktrees.mjs` never removes a worktree named there.
+- **Tests** (`test/`, run with `npm test`). They do not ship to projects.
+
+### Changed
+- **Pack sections in `CLAUDE.md` are merged, not replaced** (`lib/packs.js`). A line the project filled in is kept, with anything indented beneath it, and a `[TODO]` placeholder is written only where nothing was filled in. Re-applying a pack, and updating one, used to put a blank placeholder back over every filled-in line, as a trial on a filled-in project copy showed.
+- **`/preflight` no longer writes machine details into `CLAUDE.md`.** They go to `CLAUDE.local.md`. The Environment section of the template is now a one-line pointer that reads the same on every machine. Before, whoever ran `/preflight` last overwrote the block for everyone.
+- **Settings updates add only what is new since the installed version.** An entry the project removed is never added back, by `/update-framework` or by re-applying a pack that is already installed. An entry the framework stopped shipping is reported and kept until the user agrees to drop it.
+- **`_dev/tools/worktrees.mjs` decides "landed" by commits, never by a branch's name.** A merged pull request counts only when its head commit is the commit the branch is on, or contains it. The tool used to treat a matching branch name as proof, count the branch's unpushed commits as zero and force-delete it, which would remove new work on a branch name used a second time.
+- `/kickoff`, `/adopt` and `/update-framework` wording, to match the three changes above.
+
+### Removed
+- **The memory link.** `/preflight` no longer offers to link Claude Code's memory into a committed `.claude/memory/` folder, and `_dev/tools/setup-memory-symlink.sh` and the starter `.claude/memory/MEMORY.md` are gone. Memory stays on each machine; what matters is copied into tracked files when work lands (`docs/WORKFLOW.md`, "State").
+
+### Migration Notes
+- **Machine details.** Run `/preflight` once on each machine. If `CLAUDE.md` holds one machine's details under Environment, the tool replaces them with the pointer; commit that once. Add `CLAUDE.local.md` to the project's `.gitignore` so it is ignored for everyone (the tool otherwise ignores it for the one clone, in `.git/info/exclude`).
+- **A project that linked its memory keeps working.** The link lives on the machine, under `~/.claude/projects/`, and points at `.claude/memory/` in the repository. That folder is still project-owned and the update does not touch it, so nothing changes for a machine that is already linked. The update will list `_dev/tools/setup-memory-symlink.sh` as retired: choose **keep** if new machines or worktrees should still be linked, otherwise let it go (a copy stays in `.framework-backup/`). To stop sharing memory through the repository, replace the link on each machine with an ordinary folder holding a copy of `.claude/memory/`, then remove the folder from the repository.
+- **A project that never linked its memory** can delete `.claude/memory/`, which holds only the starter index.
+- **Settings.** Nothing to do. If an earlier update put back an entry you had removed, remove it again; it will now stay removed.
+- **Worktrees.** If a worktree must outlive its branch, lock it or list it in `.claude/worktrees.keep` before the next `--prune`.
 
 ---
 

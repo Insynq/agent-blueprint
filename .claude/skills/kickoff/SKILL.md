@@ -16,7 +16,7 @@ Read `CLAUDE.md`, the four docs above, `.framework-packs.json` and every file in
 
 - **There is already real code here.** If the repository holds a working codebase beyond the framework's own files, say that `/adopt` is the fit, since it reads the code instead of asking, and continue only if the user wants kickoff anyway.
 - **Kickoff has run before.** If the title in `CLAUDE.md` is no longer a `[TODO]`, treat this as a top-up: ask only about what is still marked `[TODO]`, and ask before changing anything already filled in.
-- **The Environment block is still a `[TODO]`.** That block belongs to `/preflight`. Leave it alone and tell the user to run `/preflight` afterwards.
+- **This machine's details are not recorded.** They live in `CLAUDE.local.md`, which `/preflight` writes and git ignores; the Environment section of `CLAUDE.md` only points there. Leave that section alone. If `CLAUDE.local.md` is absent, tell the user to run `/preflight` afterwards.
 
 Open by telling the user, in two or three sentences, what is about to happen: a few rounds of questions, a summary for them to correct, then the files get filled in. If they arrive with a written brief, read it first and ask only about what it leaves open.
 
@@ -77,7 +77,7 @@ Edit the checked-in files. Never write one of them out whole, and never rebuild 
 - **Live invariants and Do not.** Add an entry only if discovery surfaced something where a mistake costs money, data or trust. Otherwise leave the marker.
 - **Everything else stays as it is.** Environment, Patterns, Reference documents, the Skills table and anything between the pack markers belong to the framework, to `/preflight` or to a pack. A pack section with its own markers is filled the way that pack's kickoff file says.
 
-Preferences live in `CLAUDE.md` and the concept lives in `docs/APP_CONCEPT.md`. Do not also copy them into `.claude/memory/`, where the copy would drift from the file that gets maintained.
+Preferences live in `CLAUDE.md` and the concept lives in `docs/APP_CONCEPT.md`. Do not also copy them into memory, where the copy would drift from the file that gets maintained.
 
 ## Check and report
 

@@ -5,7 +5,7 @@
 > Keep this file short (a hook rejects it past 40,000 characters). It loads into every session, so it holds only what every session needs: what the project is, how to run it, the rules that are easy to get wrong, and where everything else lives. History, phase detail and stack reference go in `docs/`.
 
 ## Environment
-[TODO: written by /preflight. Agent, OS, shell.]
+Machine details (agent, operating system, shell) differ from one machine to the next, so they are not kept in this file. `/preflight` records them in `CLAUDE.local.md`, which git ignores.
 
 ## Overview
 [TODO: what this is, who it is for, in two or three sentences.]
@@ -59,7 +59,7 @@ A claim carried forward from somewhere else is tagged `[verified: how]` if you c
 
 **Secrets.** Never print a secret to check it, and never paste one into chat. Pipe it between tools. Names go in `.env.example`, values in [TODO: the secrets manager, or a local `.env`], one set per environment. `docs/SECRETS.md` has the rest.
 
-**Working tree.** One writer per checkout. Use a separate worktree for each parallel line of work, under `.claude/worktrees/`, and ground on the remote default branch, not the local one. Remove a worktree when its branch lands, without asking: `node _dev/tools/worktrees.mjs --prune`.
+**Working tree.** One writer per checkout. Use a separate worktree for each parallel line of work, under `.claude/worktrees/`, and ground on the remote default branch, not the local one. Remove a worktree when its branch lands, without asking: `node _dev/tools/worktrees.mjs --prune`. It leaves alone a locked worktree and any listed in `.claude/worktrees.keep`.
 
 [TODO: /kickoff adds the user's communication preferences here.]
 

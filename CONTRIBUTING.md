@@ -8,6 +8,7 @@
 | `packs/<name>/` | Optional packs: `pack.json`, a `files/` tree rooted at the project root, and `CLAUDE.section.md` | When selected |
 | `bin/`, `lib/` | The installer (`init.js`), new-project scaffolder (`create.js`) and pack tool (`pack.js`) | No |
 | `framework-dev/` | Specs, investigations and retired 0.x documents | No |
+| `test/` | The framework's own tests (`npm test`) | No |
 | `.framework-manifest.json` | Who owns each shipped path, and what happens on conflict | Yes |
 
 `CLAUDE.md` at the root is the template a project receives, so it is full of `[TODO]` markers. That is intended.
@@ -24,6 +25,7 @@
 ## Before opening a pull request
 
 ```bash
+npm test                                                 # the framework's own tests (node --test, no install needed)
 node bin/pack.js check                                   # packs valid, every file classified
 node .claude/hooks/check-edit.mjs .claude/skills/*/SKILL.md .claude/agents/*.md
 for f in bin/*.js lib/*.js; do node --check "$f"; done
@@ -34,6 +36,8 @@ node bin/create.js /tmp/bp-test --packs app,claude-agent,devdash
 ```
 
 To test the installer against unreleased changes, build a tarball with one top-level directory and run `node bin/init.js --tarball <file> --packs <names> --dry-run` inside a scratch git repository.
+
+A change to what the installer, a pack or a tool under `_dev/tools/` writes or removes comes with a test in `test/` that fails without the change. Tests use only Node's built-in runner and temporary directories; none touches the network.
 
 A change to a skill is unproven until it has been seen to change behaviour in a real session. Say in the pull request whether it has.
 
