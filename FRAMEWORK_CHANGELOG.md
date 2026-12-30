@@ -5,6 +5,8 @@ All notable changes to the **agent-blueprint** framework.
 Format: based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), structured for parsing by `/update-framework`.
 Versioning: [Semantic Versioning](https://semver.org/).
 
+Older entries cite internal specs and investigations by path. Those documents are kept outside this repository.
+
 ## Format
 
 - Each release starts with `## [X.Y.Z] - YYYY-MM-DD`, newest first.
@@ -34,7 +36,7 @@ A restructure. The framework is now a runtime-neutral core with optional packs, 
 - **Path-scoped rules** (`.claude/rules/`).
 - **`docs/WORKFLOW.md`**, replacing `docs/MULTI_AGENT_WORKFLOW.md`: the judge panel before build, the per-batch pipeline (ground, implement in one worktree, mechanical gate with every new test seen failing and a baselined typecheck, review, fold capped at two, pull request and never merge), the recorded gate file, smoke lanes, grill-then-run autonomy, worktree rules.
 - **`docs/AUTHORING_SKILLS.md`**, `docs/PARKING_LOT.md`, `_dev/away-queue-template.md`, `_dev/tools/setup-memory-symlink.sh`.
-- **Evidence glossary and autonomy agreement** in `CLAUDE.md`. Seeded `docs/LESSONS.md` with lessons from Braid, RE Trailhead and Kai.
+- **Evidence glossary and autonomy agreement** in `CLAUDE.md`. Seeded `docs/LESSONS.md` with lessons from three downstream projects.
 - Installer: `--packs`, `--tarball`, starter project-owned files created when absent.
 
 ### Changed
@@ -76,7 +78,7 @@ Docs-only patch: backfills the missing changelog entries for **v0.4.0 through v0
 
 ## [0.8.0] - 2026-07-13
 
-Graduates one reasoning-discipline pattern from the downstream kai-openclaw agent (its `[CTME-5]`, commit `862a08a`) into the framework: **an unverified negative is defended by every later run**. A recorded negative assertion ("X isn't present," "no match found," "arrived outside our pipeline") is a claim requiring evidence at a *higher* bar than a positive — negatives written into durable state (watermarks, queues, caches, notes) become the surviving record and suppress the re-check that would correct them. Field-proven downstream (a real 7-day wrong-diagnosis incident); the framework prose itself is `Installed, not yet proven in a live run` per `[PROCESS-1]`.
+Graduates one reasoning-discipline pattern from a downstream agent project (its `[CTME-5]` lesson) into the framework: **an unverified negative is defended by every later run**. A recorded negative assertion ("X isn't present," "no match found," "arrived outside our pipeline") is a claim requiring evidence at a *higher* bar than a positive — negatives written into durable state (watermarks, queues, caches, notes) become the surviving record and suppress the re-check that would correct them. Field-proven downstream (a real 7-day wrong-diagnosis incident); the framework prose itself is `Installed, not yet proven in a live run` per `[PROCESS-1]`.
 
 ### Added
 
@@ -92,14 +94,14 @@ Graduates one reasoning-discipline pattern from the downstream kai-openclaw agen
 ### Migration Notes
 
 - All edits are additive at stable anchors; no renames, no breaking changes. Adopters with customized `LESSONS.md` / `CLAUDE.md` receive the changes per the standard hybrid/sibling merge pattern.
-- The pattern's domain-specific worked example (real-estate contract capture) intentionally stays downstream in kai-openclaw's `[CTME-5]`; the framework wording is domain-agnostic.
+- The pattern's domain-specific worked example intentionally stays downstream in that project's `[CTME-5]`; the framework wording is domain-agnostic.
 
 
 ---
 
 ## [0.7.0] - 2026-07-09
 
-Graduates field-proven patterns from the Kai-RE agent (G1–G14) into framework KBs, templates, and commands. All changes passed a 6-judge Opus+Fable stress-test panel: 21 findings fixed and re-verified FIXED by the same lenses, plus 8 residual minors fixed. **Patterns are design-validated, not runtime-proven** — the source product had not run a live end-to-end deal at graduation time, and each KB text carries this label.
+Graduates field-proven patterns from a downstream agent product (G1–G14) into framework KBs, templates, and commands. All changes passed a 6-judge Opus+Fable stress-test panel: 21 findings fixed and re-verified FIXED by the same lenses, plus 8 residual minors fixed. **Patterns are design-validated, not runtime-proven** — the source product had not completed a live end-to-end run at graduation time, and each KB text carries this label.
 
 ### Added
 
@@ -112,7 +114,7 @@ Graduates field-proven patterns from the Kai-RE agent (G1–G14) into framework 
 - **Capability-scoped gotcha log** in `OC_KB_02_Skills.md` (owning skill's `references/` gotcha log, force-read before acting on that capability).
 - **`OC_KB_03_MCP_Tools.md` → `OC_KB_16` cross-link** for datastore modeling of tool-call-read stores.
 - **Config-home rule + dual-manifest table** in `docs/investigations/2026-07-07-codex-and-claude-code-plugins-build-publish-gate.md`, with an `OC_KB_07_Deploy_and_Ops.md` cross-reference.
-- **Two Kai-RE investigation reports** — `docs/investigations/2026-07-09-kai-re-transcript-harvest.md` and `docs/investigations/2026-07-09-kai-re-second-pass.md`.
+- **Two investigation reports** on the source product (internal).
 
 ### Changed
 
@@ -122,7 +124,7 @@ Graduates field-proven patterns from the Kai-RE agent (G1–G14) into framework 
 ### Migration Notes
 
 - **`OC_KB_15` remains reserved** (see `docs/sister-framework-adoption-spec.md`); the new Datastore Modeling KB is numbered `OC_KB_16`. No renames, no breaking changes — all edits are additive.
-- **Patterns from the Kai-RE graduation are design-validated, not runtime-proven.** The source product had not run a live end-to-end deal when these patterns were graduated; each affected KB text carries this label. Treat the patterns as vetted designs pending runtime evidence, and record runtime confirmations in your project's `LESSONS.md` when they land.
+- **Patterns from this graduation are design-validated, not runtime-proven.** The source product had not completed a live end-to-end run when these patterns were graduated; each affected KB text carries this label. Treat the patterns as vetted designs pending runtime evidence, and record runtime confirmations in your project's `LESSONS.md` when they land.
 
 
 ---
@@ -200,12 +202,12 @@ T3 goal-mode video intake (LOCKED spec `docs/t3-video-2026-07-06-intake-spec.md`
 
 *Backfilled 2026-07-13 from the v0.6.0 GitHub release notes (entries condensed).*
 
-Kai Jul 2–6 harvest intake (LOCKED spec `docs/kai-harvest-2026-07-06-intake-spec.md`): a 15-transcript kai-openclaw harvest stress-tested by a 12-judge Fable+Opus adversarial panel that corrected 5 synthesis-layer errors before lock. All 20 edit blocks landed across 9 files; no code.
+Jul 2–6 downstream harvest intake (LOCKED internal spec): a 15-transcript harvest from a downstream agent project, stress-tested by a 12-judge Fable+Opus adversarial panel that corrected 5 synthesis-layer errors before lock. All 20 edit blocks landed across 9 files; no code.
 
 ### Added
 
 - **`OC_KB_11` Primitive 8 blocked-side sharpen** — a "blocked"/"skipped" verdict is a capability claim held to the verify-by-attempt bar; plus a seeded-negative anti-pattern.
-- **`OC_KB_11` Primitive 9 negative test-sentence dual + field closure; Primitive 3 read-back extended to side-effect rows; semantic-defaults anti-pattern** (the ~$97k DEFAULT/COALESCE two-headed trap).
+- **`OC_KB_11` Primitive 9 negative test-sentence dual + field closure; Primitive 3 read-back extended to side-effect rows; semantic-defaults anti-pattern** (the DEFAULT/COALESCE two-headed trap).
 - **`docs/LESSONS.md [PROCESS-1]` Corollary 3** — a false "blocked" cascades; negative statuses need the same evidence bar.
 - **`CLAUDE.md` DO-NOT fact-copy trap** (memory/bootstrap files hold rules and query paths, not copies of facts; + `OC_KB_04` cross-ref) and the **scope-graduation conduct rule** (design sign-off is not deploy authorization), with LOCKED-not-deploy clarifications mirrored in `/plan-review` and `docs/MULTI_AGENT_WORKFLOW.md`.
 
@@ -225,7 +227,7 @@ Kai Jul 2–6 harvest intake (LOCKED spec `docs/kai-harvest-2026-07-06-intake-sp
 
 *Backfilled 2026-07-13 from the v0.5.1 GitHub release notes (entries condensed).*
 
-Post-v0.5.0 verification & safety hardening, learned and adversarially filtered from a week of kai-openclaw downstream proving runs (a phases-1–4 build session, a 75-agent phases-5–8 workflow build, four live catch-ups). No code. Three candidates deliberately DROPPED by the adversarial filter.
+Post-v0.5.0 verification & safety hardening, learned and adversarially filtered from a week of downstream proving runs in one agent project (a phases-1–4 build session, a 75-agent phases-5–8 workflow build, four live catch-ups). No code. Three candidates deliberately DROPPED by the adversarial filter.
 
 ### Added
 
