@@ -2,7 +2,7 @@
 
 Read by `/update-framework` when `.framework-version` is below 1.0.0, or when the project still has the framework's old command files or `docs/MULTI_AGENT_WORKFLOW.md`. Also read by `/adopt` when it finds the same.
 
-Version 1 changed the layout, not only the contents. The migration is still an update, run through the same steps with the same three properties: the user sees the whole plan first, nothing is replaced or removed without a backup, and project-owned files are not written. This file says what is different.
+Version 1 changed the layout, not only the contents. The migration is still an update, run through the same steps with the same properties: the user sees the whole plan first, nothing is replaced or removed without a backup, and project-owned files are not written. This file says what is different.
 
 ## What changed
 
@@ -66,7 +66,7 @@ Then search the project for `MULTI_AGENT_WORKFLOW` and list every reference. Ref
 
 ### .claude/settings.json
 
-The normal structural merge applies, with one thing to get right. The 0.x file had an `ask` list covering commit, push, merge and similar commands. Version 1 removed it on purpose: the working agreement is to settle questions up front and then run without interruption, with deny rules and the Bash guard hook stopping the few commands that are never wanted. Ask rules take precedence over allow rules, so an `ask` list left in place would bring the prompts back.
+The normal merge applies (`pack.js settings`, described in `resolving-files.md`), with one thing to get right. The 0.x file had an `ask` list covering commit, push, merge and similar commands. Version 1 removed it on purpose: the working agreement is to settle questions up front and then run without interruption, with deny rules and the Bash guard hook stopping the few commands that are never wanted. Ask rules take precedence over allow rules, so an `ask` list left in place would bring the prompts back.
 
 - Entries in `ask` that came from the 0.x base are proposed for removal.
 - Entries in `ask` that the project added itself are shown to the user, who decides whether each stays.

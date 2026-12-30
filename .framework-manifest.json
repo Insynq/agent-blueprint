@@ -19,7 +19,10 @@
       "version is the framework release version (semver, no v prefix). manifest_schema_version is the schema version of THIS file's structure and bumps independently.",
       "canonical_url is a full https URL. github_owner and github_repo are provided explicitly to avoid URL parsing in consumers.",
       "packs lists the optional packs shipped under packs/<name>/. A pack carries its own manifest fragment in pack.json; applying a pack merges that fragment into the project's copy of this file.",
-      "packs/ and framework-dev/ never ship as-is: the installer flattens selected packs onto the tree and removes packs/."
+      "packs/ and framework-dev/ never ship as-is: the installer flattens selected packs onto the tree and removes packs/.",
+      ".claude/memory/ is listed as project-owned only so that the framework never writes there. The framework ships nothing in it and no longer offers to link Claude Code's memory to it: memory stays on each machine. A project that linked its memory with an earlier version keeps its folder untouched.",
+      ".claude/worktrees.keep is the project's list of worktrees that _dev/tools/worktrees.mjs must never remove. The framework reads it and never writes it.",
+      "test/ holds the framework's own tests. It never ships."
     ],
     "category_defaults": {
       "framework-managed": "overwrite-with-backup",
@@ -52,6 +55,7 @@
     ],
     "project-owned": [
       ".claude/memory/",
+      ".claude/worktrees.keep",
       ".env.example",
       ".research/",
       "docs/APP_CONCEPT.md",
@@ -79,7 +83,8 @@
       "lib/",
       "package-lock.json",
       "package.json",
-      "packs/"
+      "packs/",
+      "test/"
     ]
   },
   "default_action_on_conflict": {
@@ -112,7 +117,8 @@
     ".framework-packs.json": "skip",
     ".framework-backup/": "skip",
     "docs/SECRETS.md": "overwrite-with-backup",
-    ".env.example": "skip"
+    ".env.example": "skip",
+    ".claude/worktrees.keep": "skip"
   },
   "packs": [
     "app",

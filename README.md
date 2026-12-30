@@ -89,6 +89,10 @@ The shipped `.claude/settings.json` allows tools broadly, has no ask list, and d
 
 Run `/update-framework` in the project. It downloads the release, shows a plan, backs up anything it replaces to `.framework-backup/`, and never writes over files the project owns. Local changes to framework files survive when wrapped in `<!-- local: reason -->` … `<!-- /local -->`.
 
+Three things an update leaves as the project has them. A line the project filled in inside a pack's section of `CLAUDE.md` is kept, and a `[TODO]` placeholder is written only where nothing was filled in. A setting the project removed from `.claude/settings.json` is not added back: the update offers only what is new since the installed version. And a machine's own details (operating system, shell) are not in any shared file: `/preflight` keeps them in `CLAUDE.local.md`, which git ignores.
+
+Claude Code's own memory stays on each machine and is not committed. What matters from it is copied into tracked files when work lands (`docs/WORKFLOW.md`, "State").
+
 Projects on a 0.x version have slash commands in `.claude/commands/` and need a one-time migration. From a clone of this repository run `node bin/pack.js seed-update --target <project>`, then `/update-framework` in the project. The steps are in `.claude/skills/update-framework/migrating-from-0.x.md`.
 
 ## Installer safety

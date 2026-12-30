@@ -67,6 +67,6 @@ Back up before the first write: copy every file you are about to change to `.fra
 
 ## Report
 
-Tell the user what was written and where the backups are, the count of observed, inferred and unknown statements with the unknowns listed, each command and its status, the doc decisions, anything from the original `CLAUDE.md` that was moved and where to, and any sibling left unresolved. If a pack was added, they need to restart the session so its hooks load. If the Environment block is still a marker, they need `/preflight`.
+Tell the user what was written and where the backups are, the count of observed, inferred and unknown statements with the unknowns listed, each command and its status, the doc decisions, anything from the original `CLAUDE.md` that was moved and where to, and any sibling left unresolved. If a pack was added, they need to restart the session so its hooks load. If `node _dev/tools/machine-details.mjs --show` says nothing is recorded, they need `/preflight` to record this machine's details.
 
 If the audit found no project docs, or no statement had to be marked inferred, say so and name the directories and files you inspected, so that an empty result is distinguishable from a skipped step.

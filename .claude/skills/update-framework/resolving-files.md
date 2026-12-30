@@ -71,7 +71,15 @@ An opening marker with no closing marker, or blocks nested inside each other, ca
 
 Never replaced. Build a merged version and show it as a diff:
 
-- **Pack sections.** Replace each `<!-- pack:<name> -->` block between the `packs:start` and `packs:end` markers with the target's block for that pack, add blocks for packs being added, and add the marker pair if the file lacks it.
+- **Pack sections.** Do not replace a `<!-- pack:<name> -->` block by hand. A block holds lines the project filled in, and replacing it with the target's block puts a blank `[TODO]` back over every one of them. Copy the project's file into the temporary directory and let the tool rewrite the blocks there:
+
+  ```bash
+  cp CLAUDE.md <tmp>/merge/CLAUDE.md
+  node <tmp>/target/bin/pack.js sections --from <tmp>/target/CLAUDE.md --base <tmp>/base/CLAUDE.md --into <tmp>/merge/CLAUDE.md
+  ```
+
+  For each pack block in the target it takes the target's text, keeps every line the project filled in together with anything indented beneath it, and writes a placeholder only where the project wrote nothing. A line the project added inside a block is kept and listed; a line the base shipped and the target dropped is removed. A pack being added gets its block, between the `packs:start` and `packs:end` markers. Without a base, leave `--base` out: the tool then keeps every line the target lacks and lists them, and you show that list to the user, because it cannot tell old framework text from the project's own. If the file has no marker pair, add it where the target has it before running the tool. Carry the tool's output into the plan.
+- **Environment.** If the section holds one machine's details (operating system, shell, agent, capture date), replace its body with the target's line, which points to `CLAUDE.local.md`, and tell the user that each machine records its own with `/preflight`. Never write machine details into this file. Anything else the project wrote in that section stays.
 - **Framework text.** For the parts the framework writes (the Skills table, the reference list, the evidence table and autonomy rule, the starting entries under Patterns and Do not), find what changed between base and target and apply those changes. Rows and entries the project added stay.
 - **Project content.** Overview, Stack, Layout, Commands, Current phase, Live invariants, preferences and any section of the project's own are not touched.
 
@@ -79,13 +87,26 @@ If the user declines the merge, fall back to the manifest's action, which writes
 
 ## .claude/settings.json
 
-Never replaced. Merge structurally: start from the project's file and add what the flattened target has that it lacks.
+Never replaced, and never merged by adding whatever the target has that the project lacks. That rule puts back every entry the project removed on purpose, for as long as the framework still ships it, so a project that takes out a list of stop-and-ask permissions gets the same list proposed again at every update. The update offers only what is new since the installed version. Build the proposal on a copy, with the tool:
 
-- `permissions.allow`, `permissions.deny` and each hook event list are unions. An entry the project has stays, including ones the target does not have.
-- An entry present in the base, absent from the target and still present locally was removed by the framework. Propose removing it and say why; do not remove it silently.
-- Keys the framework does not manage are left as they are.
+```bash
+mkdir -p <tmp>/merge/.claude && cp .claude/settings.json <tmp>/merge/.claude/settings.json
+node <tmp>/target/bin/pack.js settings --from <tmp>/target/.claude/settings.json --base <tmp>/base/.claude/settings.json --into <tmp>/merge/.claude/settings.json
+```
 
-Show the result as a diff. Hooks changed this way take effect only after a session restart.
+What it does with each entry, in `permissions`, each hook event, `env` and any other top-level key:
+
+- **In the target and not in the base:** new since the installed version. Added to the proposal.
+- **In the base and the target, missing from the project:** the project removed it. Left out, and listed so the user can see it was noticed. Do not add it back, and do not ask about it again at the next update.
+- **In the base, gone from the target, still in the project:** the framework stopped shipping it. Kept, and listed. Propose removing it and say why; remove it only if the user agrees.
+- **A hook the project left exactly as the base had it,** where the target changed a detail such as a timeout: refreshed to the target's.
+- **Everything the project added or changed:** stays as it is.
+
+Entries are matched by their text. A hook is matched by its matcher and the script file its command runs, so a flag added upstream does not bring back a hook the project removed. A permission is matched by its exact text: if the framework respells one the project removed (say `Bash(sudo:*)` becomes `Bash(sudo *)`), the new spelling shows as new. Before adding an entry listed as new, check whether it is a respelling of one listed as left out, and if so ask the user instead of adding it.
+
+Without a base, leave `--base` out. Nothing can then be shown to be new, so the tool adds nothing and lists every entry the project lacks. Show the list and let the user pick; an entry they do not pick is not added.
+
+Show the tool's summary and the result as a diff against the project's file. New permission defaults are a proposal the user accepts as part of the plan, never an edit made on the way. Hooks changed this way take effect only after a session restart.
 
 ## .framework-manifest.json
 

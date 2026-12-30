@@ -9,11 +9,12 @@ disable-model-invocation: true
 
 Bring this project's copy of the framework up to a newer version, file by file, without losing anything the project changed. You are done when every framework file is at the target version or has a recorded reason for staying as it is, `.framework-version` carries the new version, and the user has a report of what changed and where the backups are.
 
-Three properties hold on every path through this skill. If you cannot keep one, stop and say so.
+Four properties hold on every path through this skill. If you cannot keep one, stop and say so.
 
 - **The user sees the whole plan before anything in the project changes.** Everything up to the plan happens in a temporary directory outside the project.
 - **Nothing is overwritten or removed without a backup** in `.framework-backup/`, and the backup is confirmed to exist before the write.
 - **Project-owned files are never written.** A file is project-owned if either the project's manifest or the new one says so.
+- **Nothing the project filled in or took out comes back blank or comes back at all.** A `[TODO]` placeholder never replaces a line the project filled in, a setting the project removed is never added again, and one machine's details are never written into a shared file. The two merges where this used to go wrong, pack sections in `CLAUDE.md` and `.claude/settings.json`, are done by `bin/pack.js` in the downloaded version and not by hand; `resolving-files.md` has the commands.
 
 Arguments: `$ARGUMENTS` is free text holding up to three optional parts. A version such as `1.2.0` or `v1.2.0` is the target; without one, the target is the latest release. The word `dry-run` means stop after showing the plan. `from` followed by a path means take the new version from that local clone instead of downloading it.
 

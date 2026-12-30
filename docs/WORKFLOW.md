@@ -171,6 +171,8 @@ For work that continues while the user is away, keep a queue file (start from `_
 - Anything timestamped or sequentially numbered (migrations, IDs) can collide across parallel worktrees. Check uniqueness where the branches meet.
 - Worktrees live in `.claude/worktrees/<slug>/`, inside the repository and ignored by git, never as sibling directories beside it. One place means they can be found and counted.
 - A worktree is removed when its branch lands. `node _dev/tools/worktrees.mjs --prune` removes every worktree whose branch has landed and which holds nothing else, and its branch with it; it never removes one with uncommitted, untracked or unpushed work. `/ship` runs it after landing, and a session-start hook reports any that are left, so a finished worktree does not outlive the session after it merged. Removing a finished worktree needs no go from the user. One that landed but still holds stray files, or has sat untouched for two weeks, is reported to the user to decide.
+- Landed is judged by commits, never by a branch's name. A merged pull request counts only when the commit it was merged at is the commit the branch is on now, so a branch name used again after its pull request merged keeps its new work.
+- To keep a worktree that would otherwise count as finished, such as one a running service is served from, lock it (`git worktree lock --reason "<why>" <path>`) or add a line to `.claude/worktrees.keep`: a branch name, the worktree's folder name or its path, one per line, with `#` for comments. The tool never removes either kind. A line that matches no worktree is printed, and `--prune` then removes nothing until it is fixed or removed, so a misspelling cannot leave a worktree unprotected. Removing a worktree also deletes the git-ignored files inside it, which nothing brings back, so list a worktree there before something starts to depend on it.
 
 Keep at most two or three subagents writing at once. Parallelism pays only when the tasks are independent, and integrating three diffs that were not costs more than it saved.
 
@@ -186,3 +188,5 @@ Use a fast model for grounding, gathering and tracing, and the strongest availab
 - `docs/LESSONS.md` holds what was learned the hard way. `/ship` sweeps new lessons into it; there is no separate retro document.
 
 History lives in git and in `docs/plans/`. When a file starts accumulating history, move the history out.
+
+Claude Code's own memory stays on the machine that wrote it and is not part of the repository; the framework does not link or commit it. Treat it as that machine's notebook. When work lands, copy what matters from it into the tracked files above, because a tracked file is the only place another machine or another person will see it. The same goes for a machine's own details, which `/preflight` keeps in the git-ignored `CLAUDE.local.md`.
