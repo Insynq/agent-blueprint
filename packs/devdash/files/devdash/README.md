@@ -121,6 +121,7 @@ One JSON file per run, `devdash/questions/<yyyy-mm-dd>-<slug>.json`, written by 
 - `groups` and `group` are optional. At most 60 questions.
 - `"example": true` marks a sample.
 - `"audience": "guest"` opens the run to guests of this dash (see "Guests"). Leave it out for a run only owners see. Every guest of the dash can read and change the answers on such a run, so put nothing in it that one guest should not see of another.
+- `"guestsSeeRecommendation": true` shows guests the recommendation and its reason. Without it the server leaves both out of what it sends a guest, so a guest sees the options only. It must be `true` or `false`. Owners always see both.
 
 On the page the owner clicks an option or "Something else" and writes their own, adds a note to any question, and presses Submit. Everything saves as it is clicked. The answers file, written only by the dash:
 
@@ -140,7 +141,7 @@ On the page the owner clicks an option or "Something else" and writes their own,
 
 `pick` is an option key, or `own` with the text in `own`. `asked` is the question as it stood when answered, so a later edit cannot change what the owner appears to have agreed to. Do not edit a run's questions once answering has begun.
 
-**Who answered.** More than one person can answer on a dash, so the file also keeps a name and, beside it, a role, each time something changes: `by` and `byRole` on an answer, `noteBy` and `noteByRole` on its note, `generalBy` and `generalByRole` on the note about the whole run, `submittedBy` and `submittedByRole` on the sheet. The role is `owner` or `guest`. The server sets both from how the person signed in. Nothing sent by the browser can set them.
+**Who answered.** More than one person can answer on a dash, so the file also keeps a name and, beside it, a role, each time something changes: `by` and `byRole` on the picked option, `ownBy` and `ownByRole` on the own answer, `noteBy` and `noteByRole` on the note, `generalBy` and `generalByRole` on the note about the whole run, `submittedBy` and `submittedByRole` on the sheet. The role is `owner` or `guest`. The server sets both from how the person signed in. Nothing sent by the browser can set them. The pick, the own answer and the note are signed apart, so a person who later picks another option does not take over words someone else wrote. An answer saved before names were kept has neither; on submit it is given the owner's name on a run only owners can open, and left without one on a run open to guests, where `results.mjs` handles it as a guest's.
 
 ## Sittings
 
@@ -282,7 +283,7 @@ tailscale serve --bg 4317          # https://<machine>.<tailnet>.ts.net, tailnet
 node devdash/scripts/start.mjs link
 ```
 
-The second command shows a sign-in link ending in `#<token>`. Run it yourself, in a terminal: the link is a password, and the command refuses to print it anywhere else, so that it never lands in an agent's transcript. Open the link on the other device. That device stays signed in for 30 days, and **Sign out** in the sidebar ends it sooner.
+The second command shows a sign-in link ending in `#<token>`. Run it yourself, in a terminal: the link is a password, and the command refuses to print it anywhere else, so that it does not land in an agent's transcript by accident. That refusal is a guard against accidents, not a security boundary: anything that runs commands as you can fake a terminal or read the token file itself. The dash rule tells the agent not to do either. Open the link on the other device. That device stays signed in for 30 days, and **Sign out** in the sidebar ends it sooner.
 
 The link is not one-time. It works for as long as the token does, and one token covers every device. To cut a device off, or if a link or a cookie may have been copied:
 
@@ -292,7 +293,11 @@ node devdash/scripts/start.mjs new-token
 
 That replaces the token. Every device is signed out at once, with no restart, and old links stop working.
 
-The sign-in cookie is marked `Secure` whenever the request did not come from this machine, so the private address must be HTTPS, as `tailscale serve` is. Ten wrong tokens in a minute lock that address out for the minute. The address counted is the one the nearest proxy reports, never one the sender writes. The metrics endpoint needs its token even locally.
+The sign-in cookie is marked `Secure` whenever the request did not come from this machine, so the private address must be HTTPS, as `tailscale serve` is. The metrics endpoint needs its token even locally.
+
+**The guess limit.** Ten wrong tokens in a minute lock that address out for the minute. The address counted is the last entry of `X-Forwarded-For`, which the nearest proxy adds, never one the sender writes. So the dash expects every proxy in front of it to add the address it received to that header, as `tailscale serve` and the Cloudflare tunnel do. A go-between that adds nothing (an SSH tunnel, for example) makes every device behind it share one count, so one device's wrong tries lock the others out for the minute.
+
+While an address is locked, a write is refused even with the right token, but a read with the right token is still answered, so a device that is already signed in keeps its view. A read with a wrong token is refused as locked, like a write. This difference is acceptable because a read changes nothing, and the token is 24 random bytes (48 characters), far too many to guess at ten tries a minute.
 
 ### An outer gate, with the access file
 
@@ -334,12 +339,28 @@ A person who signed in through the gate signs out with **Sign out** in the sideb
 
 A guest is someone outside the team. A guest sees:
 
-- question runs that say `"audience": "guest"`, and can answer them;
+- question runs that say `"audience": "guest"`, and can answer them, without the recommendation and its reason unless the run says `"guestsSeeRecommendation": true`. Only runs from the main checkout or the default branch are offered: a guest run drafted in another worktree is shown to owners only until it is merged;
 - project pages that mark themselves for guests in their head: `<meta name="devdash-audience" content="guest">`.
 
-Nothing else. Today, the log, smoke tests, the parking lot, metrics, specs and branches, every sitting, every screenshot and every other page are refused, and so is every way of writing except answering a guest run. A project page is the owner's unless it carries the tag, so a page written for the owner is never shown to a guest by accident. The owner's sidebar says "guests too" beside a page that carries it.
+Nothing else. Today, the log, smoke tests, the parking lot, metrics, specs and branches, every sitting, every screenshot and every other page are refused, and so is every way of writing except answering a guest run. A project page is the owner's unless it carries the tag, so a page written for the owner is never shown to a guest by accident. The owner's sidebar says "guests too" beside a page that carries it, and a run open to guests says "guests too" on its tab and its heading. Only a real `<head>` counts: the tag is ignored in the body, in a comment, inside a script, style or title block, and on a page with no `<head>` at all.
 
 What a guest answers is recorded with their name and the word guest, and reaches the agent marked that way (see "How results reach the agent").
+
+### Updating a dash that already runs
+
+Do these in order. Each line says what happens if it is skipped.
+
+1. **Update the dash's files** from the pack. Until then, nothing changes.
+2. **Point the dash at the access file you already have.** If it is not at `~/.config/devdash/access.json`, set `DEVDASH_ACCESS_FILE` (or `"file"` beside the slug) where the server is started. Skipped: the file cannot be read, so everyone who comes through the outer gate gets the token sign-in page. Nobody is let in wrongly, but owners and guests are locked out.
+3. **Keep the dash's slug set**, in `"access": { "slug" }` or `DEVDASH_ACCESS_SLUG`. Skipped: the outer gate is off, with the same lockout.
+4. **Give every owner in the access file a name.** Skipped: that owner is refused. A guest with no name is recorded as "Guest".
+5. **Mark what guests should still see.** Add `<meta name="devdash-audience" content="guest">` to the head of each project page a guest should keep, and `"guestsSeeRecommendation": true` to any guest run whose recommendation guests should read. Skipped: guests lose those pages, and see the options without the recommendation.
+6. **Sign in devices that relied on a private-network login header**: once each, with the token, over HTTPS (above). Skipped: those devices get the sign-in page.
+7. **Make a new token once, then sign each device in again**: `node devdash/scripts/start.mjs new-token`. Earlier versions set a sign-in cookie that lasts a year; a new token ends those. Skipped: devices signed in before keep working until their old cookie runs out.
+8. **Restart the dash.** Skipped: the old code keeps running.
+9. **Carry over your own changes to the dash's files, or drop them on purpose.** The update replaces `server.mjs`, `lib/`, `public/` and `scripts/`. Extra routes belong in `devdash/project.mjs`, which the update does not touch. Skipped: they disappear.
+
+What a dash has already saved keeps working. An answer with a name and no role is the owner's on a run only owners can open. On a run open to guests it is printed as `GUEST?` and handled as a guest's.
 
 ### Keeping it running
 
@@ -347,13 +368,13 @@ To keep the dash running without an agent session, run `node devdash/server.mjs`
 
 ## File safety
 
-Every identifier in a URL is matched against a strict pattern before it touches the disk, any path containing `..`, `%`, a backslash or a doubled slash is refused outright, and static files come from a fixed list. A project page or a reference screenshot is served only if the file really lives in its folder: a link that leads out of the folder is not listed and not served, and a question run or sitting that is a link is not read. Uploads are capped at 10 MB, must be PNG, JPEG, WebP or GIF by their first bytes whatever the browser claims, and are named by the server. SVG is refused because it can carry script.
+Every identifier in a URL is matched against a strict pattern before it touches the disk, any path containing `..`, `%`, a backslash or a doubled slash is refused outright, and static files come from a fixed list. A project page or a reference screenshot is served only if the file really lives in its folder: a link that leads out of the folder is not listed and not served, and a question run or sitting that is a link is not read. The folders themselves follow the same rule: `devdash/pages/`, `devdash/questions/` and `devdash/sittings/` are read only when they really live inside the project, so a folder that is itself a link out of it reads nothing. Project pages are served without a content security rule: their script runs on the dash's own address, so a page marked for guests should hold nothing but what it shows. Uploads are capped at 10 MB, must be PNG, JPEG, WebP or GIF by their first bytes whatever the browser claims, and are named by the server. SVG is refused because it can carry script.
 
 ## Adding a project page
 
 Two ways, both yours and untouched by framework updates.
 
-**A page.** Put a self-contained HTML file in `devdash/pages/` (lowercase name, inline style and script). It appears in the sidebar under its `<title>`. Only owners can open it, unless its head carries `<meta name="devdash-audience" content="guest">` near the top; add that only to a page written for guests. Use this for mockups. The mockups that settled the most arguments had a "Signed in as" switcher at the top that redraws the screen for each role, a plain label saying it is a mockup with sample data, and a question run whose option keys match the layouts on offer.
+**A page.** Put a self-contained HTML file in `devdash/pages/` (lowercase name, inline style and script). It appears in the sidebar under its `<title>`. Only owners can open it, unless its head carries `<meta name="devdash-audience" content="guest">` near the top; add that only to a page written for guests. The page needs a real `<head>` for the tag to count. Use this for mockups. The mockups that settled the most arguments had a "Signed in as" switcher at the top that redraws the screen for each role, a plain label saying it is a mockup with sample data, and a question run whose option keys match the layouts on offer.
 
 **A data route.** Create `devdash/project.mjs`:
 
