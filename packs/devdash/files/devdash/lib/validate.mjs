@@ -29,6 +29,11 @@ function common(d, id, statuses, p) {
 export function validateRun(run, id) {
   const p = [];
   if (!common(run, id, ['active', 'archived'], p)) return p;
+  // "audience": "guest" opens the run to guests (devdash/README.md). Any other
+  // value opens nothing, but it must still be a word or a list of words.
+  if (run.audience !== undefined && ![].concat(run.audience).every((x) => isStr(x) && /^[a-z][a-z0-9-]*$/.test(x))) {
+    p.push('audience must be "guest", or left out for a run only owners see.');
+  }
   if (run.groups !== undefined) {
     if (!Array.isArray(run.groups) || run.groups.some((g) => !isObj(g) || !filled(g.key) || !filled(g.title))) {
       p.push('groups must be a list of {key, title}.');
@@ -107,6 +112,9 @@ export function validateSitting(s, id) {
   }
   return p;
 }
+
+// A question run is the owners' unless it says "audience": "guest".
+export const forGuests = (run) => !!run && [].concat(run.audience || []).includes('guest');
 
 // Every smoke ID a sitting covers: the union of its steps' lists and its own.
 export function sittingSmokes(s) {

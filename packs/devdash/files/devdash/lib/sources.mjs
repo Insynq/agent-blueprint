@@ -331,8 +331,14 @@ const KINDS = {
 
 function localDefs(checkout) {
   const found = [];
+  // Real files only. A link is skipped, here and in the listings below, so a
+  // definition can never be read from somewhere outside its folder.
   const add = (kind, id, file) => {
-    try { found.push({ kind, id, file, mtime: fs.statSync(file).mtimeMs, text: () => fs.readFileSync(file, 'utf8'), dir: path.dirname(file), from: checkout.main ? 'main checkout' : 'worktree ' + checkout.branch }); } catch { /* gone */ }
+    try {
+      const st = fs.lstatSync(file);
+      if (!st.isFile()) return;
+      found.push({ kind, id, file, mtime: st.mtimeMs, text: () => fs.readFileSync(file, 'utf8'), dir: path.dirname(file), from: checkout.main ? 'main checkout' : 'worktree ' + checkout.branch });
+    } catch { /* gone */ }
   };
   const ls = (rel) => { try { return fs.readdirSync(path.join(checkout.path, rel), { withFileTypes: true }); } catch { return []; } };
   for (const e of ls(KINDS.runs.dir)) if (e.isFile() && e.name.endsWith('.json')) add('runs', e.name.slice(0, -5), path.join(checkout.path, KINDS.runs.dir, e.name));
@@ -423,9 +429,16 @@ export async function findDef(kind, id) {
   return (await definitions())[kind].find((d) => d.id === id) || null;
 }
 
-// A reference screenshot that sits beside a sitting definition.
+// A reference screenshot that sits beside a sitting definition. The file must
+// really live in the sitting's folder: a link that leads out of it is not read.
 export async function refShot(item, file) {
-  if (item.dir) { try { return fs.readFileSync(path.join(item.dir, file)); } catch { return null; } }
+  if (item.dir) {
+    try {
+      const home = fs.realpathSync(item.dir);
+      const real = fs.realpathSync(path.join(item.dir, file));
+      return real.startsWith(home + path.sep) ? fs.readFileSync(real) : null;
+    } catch { return null; }
+  }
   if (item.gitDir) return git(['show', item.gitDir + '/' + file], ROOT, 8000, 'buffer');
   return null;
 }
@@ -498,7 +511,7 @@ export function facts(days = 30) {
     for (const e of journalLines()) {
       const d = localDay(new Date(e.at));
       if (d < since) continue;
-      if (e.kind === 'answers.submitted') day(d).answered.push({ run: e.id, answered: e.answered, total: e.total });
+      if (e.kind === 'answers.submitted') day(d).answered.push({ run: e.id, answered: e.answered, total: e.total, guest: e.byRole === 'guest' });
       if (e.kind === 'sitting.finished') day(d).sittings.push({ sitting: e.id, pass: e.pass, fail: e.fail, skip: e.skip, seconds: e.seconds });
     }
     return [...byDay.values()].sort((a, b) => b.day.localeCompare(a.day));
@@ -513,7 +526,8 @@ export function factsMarkdown(f) {
   sec('Specs locked', f.specsLocked, (s) => '- ' + s.slug + ': ' + s.title);
   sec('Smokes passed', f.smokesPassed, (s) => '- ' + s.id + ': ' + s.title);
   sec('Smokes failed', f.smokesFailed, (s) => '- ' + s.id + ': ' + s.title);
-  sec('Owner: questions answered', f.answered, (a) => '- ' + a.run + ' (' + a.answered + ' of ' + a.total + ')');
+  sec('Owner: questions answered', f.answered.filter((a) => !a.guest), (a) => '- ' + a.run + ' (' + a.answered + ' of ' + a.total + ')');
+  if (f.answered.some((a) => a.guest)) sec('Guests: questions answered', f.answered.filter((a) => a.guest), (a) => '- ' + a.run + ' (' + a.answered + ' of ' + a.total + ')');
   sec('Owner: sittings finished', f.sittings, (s) => '- ' + s.sitting + ': ' + s.pass + ' pass, ' + s.fail + ' fail, ' + s.skip + ' skip');
   sec('Commits', f.commits.filter((c) => !c.logOnly), (c) => '- ' + c.hash + ' ' + c.subject + (c.onDefault ? '' : ' (not on the default branch)'));
   return out.join('\n');

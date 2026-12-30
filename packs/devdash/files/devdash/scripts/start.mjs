@@ -4,7 +4,12 @@
 //   node devdash/scripts/start.mjs            status, and start it if it is down
 //   node devdash/scripts/start.mjs status     status only
 //   node devdash/scripts/start.mjs stop
-//   node devdash/scripts/start.mjs link       the one-time sign-in link for another device
+//   node devdash/scripts/start.mjs link       a sign-in link for another device; it works until a new token is made
+//   node devdash/scripts/start.mjs new-token  make a new token, which signs every device out
+//
+// `link` prints the token, so it is the owner's to run, in a terminal. It
+// refuses to print anywhere else: an agent's command output is kept in a
+// transcript, and a token must never land in one.
 //
 // The server always runs from the main checkout, so starting it from a
 // worktree gives the same dash.
@@ -14,6 +19,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { ROOT, DASH_DIR, DATA, config, readJson } from '../lib/root.mjs';
+import { newToken } from '../lib/store.mjs';
 
 const args = process.argv.slice(2);
 const cmd = args.find((a) => !a.startsWith('--')) || 'start';
@@ -54,11 +60,23 @@ if (cmd === 'stop') {
 }
 
 if (cmd === 'link') {
+  if (!process.stdout.isTTY) {
+    console.error('The sign-in link is a password, so it is only shown in a terminal. Ask the owner to run this themselves:\n  node devdash/scripts/start.mjs link');
+    process.exit(1);
+  }
   const token = (() => { try { return fs.readFileSync(path.join(DATA, 'token'), 'utf8').trim(); } catch { return ''; } })();
   if (!token) { console.error('No token yet. Start the dash once first.'); process.exit(1); }
-  console.log('Open this once on the other device, with your private host name in place of <host>:');
+  console.log('Open this on the other device, with your private host name in place of <host>:');
   console.log('  https://<host>/login#' + token);
-  console.log('It signs that device in for a year. Treat the link like a password.');
+  console.log('It signs that device in for 30 days. The link holds the token, and it works for as long as that token does: treat it like a password.');
+  console.log('To sign every device out and make this link useless: node devdash/scripts/start.mjs new-token');
+  process.exit(0);
+}
+
+if (cmd === 'new-token') {
+  newToken();
+  console.log('Made a new token. Every device that was signed in with the old one is signed out, and old sign-in links no longer work.');
+  console.log('This machine needs no token. For another device, run in a terminal: node devdash/scripts/start.mjs link');
   process.exit(0);
 }
 
