@@ -23,6 +23,8 @@ function prose(t) {
     return '<p>' + ls.map(inline).join('<br>') + '</p>';
   }).join('');
 }
+// Only an http or https address is ever turned into a link.
+const httpUrl = (u) => /^https?:\/\//i.test(String(u || ''));
 const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n+/) : []).map((x) => String(x).trim()).filter(Boolean);
 const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
 const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
@@ -88,12 +90,24 @@ const NAV = [
   ['Waiting on you', [['questions', 'Questions'], ['sittings', 'Sittings']]],
   ['Project', [['smokes', 'Smoke tests'], ['log', 'Daily log'], ['work', 'Specs and branches'], ['parking', 'Parking lot'], ['metrics', 'Metrics']]],
 ];
-const route = () => { const [name, arg] = location.hash.replace(/^#\/?/, '').split('/'); return { name: name || 'today', arg: arg || '' }; };
+// A guest sees the questions addressed to guests and the pages marked for
+// guests. This only shapes the menu: the server refuses everything else.
+const GUEST_NAV = [['', [['questions', 'Questions']]]];
+const isGuest = () => META.role === 'guest';
+function guestHome() {
+  if (META.nav.questions || !META.pages.length) return { name: 'questions', arg: '' };
+  return { name: 'page', arg: META.pages[0].file.replace(/\.html$/, '') };
+}
+const route = () => {
+  const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
+  if (isGuest() && !['questions', 'page'].includes(name)) return guestHome();
+  return { name: name || 'today', arg: arg || '' };
+};
 
 function renderNav() {
   const cur = route().name;
   let h = '';
-  for (const [title, items] of NAV) {
+  for (const [title, items] of (isGuest() ? GUEST_NAV : NAV)) {
     if (title) h += '<div class="grp">' + title + '</div>';
     for (const [key, label] of items) {
       const n = META.nav[key];
@@ -101,14 +115,21 @@ function renderNav() {
     }
   }
   if (META.pages.length) {
-    h += '<div class="grp">Project pages</div>';
-    for (const p of META.pages) h += '<a href="#/page/' + esc(p.file.replace(/\.html$/, '')) + '" class="' + (cur === 'page' && route().arg + '.html' === p.file ? 'on' : '') + '">' + esc(p.title) + '</a>';
+    h += '<div class="grp">' + (isGuest() ? 'Pages' : 'Project pages') + '</div>';
+    // The owner is told, in words, which pages guests can open.
+    for (const p of META.pages) h += '<a href="#/page/' + esc(p.file.replace(/\.html$/, '')) + '" class="' + (cur === 'page' && route().arg + '.html' === p.file ? 'on' : '') + '">' + esc(p.title) + (p.guest && !isGuest() ? ' <span class="aud">guests too</span>' : '') + '</a>';
   }
   $('#nav').innerHTML = h;
   $('#project').textContent = META.project || 'Dev dash';
   document.title = (META.project ? META.project + ': ' : '') + 'dev dash';
+  // Sign out is offered to whoever signed in: through the outer gate or with
+  // the token. On the machine itself there is nothing to sign out of.
+  $('#signout').hidden = !['gate', 'token'].includes(META.signedIn);
+  $('.side-btns [data-act="refresh"]').hidden = isGuest();
+  const who = META.viewer ? 'Signed in as ' + esc(META.viewer) + (isGuest() ? ' (guest)' : '') : '';
+  if (isGuest()) { $('#reading').innerHTML = who; return; }
   const f = META.fetched || {};
-  $('#reading').innerHTML = 'Reading ' + esc(META.reading || '') + (f.at ? '<br>fetched ' + hhmm(f.at) + (f.ok === false ? ' <span class="pill bad">fetch failed</span>' : '') : '');
+  $('#reading').innerHTML = (who ? who + '<br>' : '') + 'Reading ' + esc(META.reading || '') + (f.at ? '<br>fetched ' + hhmm(f.at) + (f.ok === false ? ' <span class="pill bad">fetch failed</span>' : '') : '');
 }
 
 async function loadMeta() { META = await api('/api/meta'); renderNav(); }
@@ -218,6 +239,14 @@ PAGES.log = async () => {
 let RUN = null;
 const answerOf = (qid) => (RUN.answers && RUN.answers.answers[qid]) || { pick: '', own: '', note: '' };
 const answered = (qid) => { const a = answerOf(qid); return !!((a.pick && a.pick !== 'own') || (a.own || '').trim() || (a.note || '').trim()); };
+// Several people can share one sheet, so a card says who answered, and says so
+// in words when that was a guest.
+const byText = (name, role) => name + (role === 'guest' ? ' (guest)' : '');
+const okText = (qid) => { const a = answerOf(qid); return 'answered' + (a.by ? ' by ' + byText(a.by, a.byRole) : ''); };
+// The own answer is signed apart from the pick, so it can name someone else.
+const ownText = (qid) => { const a = answerOf(qid); return (a.own || '').trim() && a.ownBy ? 'Written by ' + byText(a.ownBy, a.ownByRole) : ''; };
+// Said in words on a run's tab and heading, as it is beside a page.
+const guestsToo = (r) => (r && r.guest && !isGuest() ? ' <span class="aud">guests too</span>' : '');
 
 PAGES.questions = async (id) => {
   const runs = await api('/api/questions');
@@ -228,16 +257,16 @@ PAGES.questions = async (id) => {
   let h = '';
   const broken = runs.filter((r) => r.problems.length);
   if (broken.length) h += '<div class="card bad"><b>The agent wrote a question run that cannot be shown.</b>' + broken.map((b) => '<div class="mono">' + esc(b.id) + ': ' + esc(b.problems.join(' ')) + '</div>').join('') + '</div>';
-  if (!pickId) return '<h1>Questions</h1><p class="lede">When the agent has three or more decisions for you, they arrive here as a run you answer by clicking.</p>' + h + '<div class="empty">No question runs yet.</div>';
+  if (!pickId) return '<h1>Questions</h1><p class="lede">' + (isGuest() ? 'Questions for you arrive here. You answer by clicking.' : 'When the agent has three or more decisions for you, they arrive here as a run you answer by clicking.') + '</p>' + h + '<div class="empty">' + (isGuest() ? 'No questions are waiting for you.' : 'No question runs yet.') + '</div>';
   const d = await api('/api/questions/' + pickId);
   RUN = { id: pickId, run: d.run, answers: d.answers || { answers: {}, general: '', submittedAt: '' }, meta: d, locked: d.status !== 'active' };
   const R = RUN.run;
-  const tab = (r) => '<a class="btn' + (r.id === pickId ? ' on' : '') + '" href="#/questions/' + esc(r.id) + '">' + esc(r.title) + ' <span class="muted">' + r.answered + '/' + r.total + '</span></a>';
-  h += '<h1>' + esc(R.title) + exampleTag(R.example) + (RUN.locked ? ' ' + pill('archived') : '') + '</h1><p class="lede">' + inline(R.intro || '') + '</p>';
+  const tab = (r) => '<a class="btn' + (r.id === pickId ? ' on' : '') + '" href="#/questions/' + esc(r.id) + '">' + esc(r.title) + guestsToo(r) + ' <span class="muted">' + r.answered + '/' + r.total + '</span></a>';
+  h += '<h1>' + esc(R.title) + exampleTag(R.example) + guestsToo(d) + (RUN.locked ? ' ' + pill('archived') : '') + '</h1><p class="lede">' + inline(R.intro || '') + '</p>';
   if (live.length > 1 || (live.length === 1 && live[0].id !== pickId)) h += '<div class="toolbar">' + live.map(tab).join('') + '</div>';
   if (RUN.locked && R.outcome) h += '<div class="card"><b>Outcome</b><div>' + inline(R.outcome) + '</div></div>';
   if (past.length) {
-    h += '<details' + (RUN.locked ? ' open' : '') + '><summary>Past runs (' + past.length + ')</summary>' + table(['Date', 'Run', 'Answered'], past.map((r) => '<tr><td class="mono">' + esc(r.date) + '</td><td><a href="#/questions/' + esc(r.id) + '">' + esc(r.title) + '</a><div class="muted">' + inline(r.outcome) + '</div></td><td class="mono">' + r.answered + '/' + r.total + '</td></tr>')) + '</details>';
+    h += '<details' + (RUN.locked ? ' open' : '') + '><summary>Past runs (' + past.length + ')</summary>' + table(['Date', 'Run', 'Answered'], past.map((r) => '<tr><td class="mono">' + esc(r.date) + '</td><td><a href="#/questions/' + esc(r.id) + '">' + esc(r.title) + '</a>' + guestsToo(r) + '<div class="muted">' + inline(r.outcome) + '</div></td><td class="mono">' + r.answered + '/' + r.total + '</td></tr>')) + '</details>';
   }
   const groups = R.groups && R.groups.length ? R.groups : [{ key: '', title: 'Questions for you' }];
   const inGroup = (g) => R.questions.filter((q) => (g.key ? q.group === g.key : !q.group || !groups.some((x) => x.key === q.group)));
@@ -257,7 +286,7 @@ function questionCard(q, color) {
   const a = answerOf(q.id);
   const dis = RUN.locked ? ' disabled' : '';
   let h = '<div class="qcard' + (answered(q.id) ? ' ans' : '') + '" id="q-' + esc(q.id) + '" style="--tc:' + color + '">'
-    + '<div class="qhead"><span class="qid">' + esc(q.id) + '</span><span class="qtitle">' + inline(q.question) + '</span><span class="qok">answered</span></div>';
+    + '<div class="qhead"><span class="qid">' + esc(q.id) + '</span><span class="qtitle">' + inline(q.question) + '</span><span class="qok">' + esc(okText(q.id)) + '</span></div>';
   if (q.context) h += '<div class="qlabel">Background</div><div class="qctx">' + prose(q.context) + '</div>';
   h += '<div class="qlabel">Options <small>· click one</small></div><div class="opts">';
   for (const o of q.options) {
@@ -265,7 +294,7 @@ function questionCard(q, color) {
       + (q.recommend === o.key ? ' <span class="rtag">Recommended</span>' : '') + (o.detail ? '<div class="od">' + inline(o.detail) + '</div>' : '') + '</span></button>';
   }
   h += '<button type="button" class="opt kown' + (a.pick === 'own' ? ' picked' : '') + '" data-act="pick" data-q="' + esc(q.id) + '" data-k="own" aria-pressed="' + (a.pick === 'own') + '"' + dis + '><span class="ok">+</span><span><b>Something else</b><div class="od">Write your own answer.</div></span></button></div>';
-  h += '<div class="own"' + (a.pick === 'own' || (a.own || '').trim() ? '' : ' hidden') + '><div class="qlabel">Your own answer</div><textarea data-in="own" data-q="' + esc(q.id) + '" placeholder="What should happen instead"' + dis + '>' + esc(a.own || '') + '</textarea></div>';
+  h += '<div class="own"' + (a.pick === 'own' || (a.own || '').trim() ? '' : ' hidden') + '><div class="qlabel">Your own answer <small class="ownby">' + esc(ownText(q.id)) + '</small></div><textarea data-in="own" data-q="' + esc(q.id) + '" placeholder="What should happen instead"' + dis + '>' + esc(a.own || '') + '</textarea></div>';
   if (q.recommend) h += '<div class="qrec"><div class="qlabel">Recommendation: ' + esc(q.recommend) + '</div>' + prose(q.reason) + '</div>';
   h += '<div class="qlabel">Note <small>· optional</small></div><textarea data-in="note" data-q="' + esc(q.id) + '" placeholder="Anything to add: a condition, a worry, not yet"' + dis + '>' + esc(a.note || '') + '</textarea></div>';
   return h;
@@ -276,7 +305,15 @@ function refreshRun() {
   const qs = RUN.run.questions;
   const n = qs.filter((q) => answered(q.id)).length;
   $('#qprog').innerHTML = '<b>' + n + ' / ' + qs.length + '</b><div class="bar"><i style="width:' + (100 * n / qs.length) + '%"></i></div><span class="muted">answered</span>';
-  for (const q of qs) { const c = document.getElementById('q-' + q.id); if (c) c.classList.toggle('ans', answered(q.id)); }
+  for (const q of qs) {
+    const c = document.getElementById('q-' + q.id);
+    if (!c) continue;
+    c.classList.toggle('ans', answered(q.id));
+    const ok = $('.qok', c);
+    if (ok) ok.textContent = okText(q.id);
+    const ob = $('.ownby', c);
+    if (ob) ob.textContent = ownText(q.id);
+  }
   const groups = RUN.run.groups && RUN.run.groups.length ? RUN.run.groups : [{ key: '' }];
   for (const g of groups) {
     const el = document.getElementById('qt-' + g.key);
@@ -287,6 +324,7 @@ function refreshRun() {
   const sub = $('#substate');
   if (RUN.locked) sub.textContent = 'This run is archived. The answers are final.';
   else if (a.submittedAt && a.changedSinceSubmit) sub.innerHTML = '<b>Changed since you submitted.</b> Submit again so the agent sees the change.';
+  else if (a.submittedAt && isGuest()) sub.innerHTML = '<b>Submitted ' + esc(dayTime(a.submittedAt)) + '.</b> Thank you. You can still change an answer and submit again.';
   else if (a.submittedAt) sub.innerHTML = '<b>Submitted ' + esc(dayTime(a.submittedAt)) + '.</b> The agent reads your answers at the start of its next session. You do not need to tell it. You can still change an answer and submit again.';
   else sub.textContent = 'Answers save as you go. Submit when you are done; unanswered questions are fine.';
 }
@@ -402,7 +440,7 @@ function drawBar() {
 function chip(text) { return '<button type="button" class="login" data-act="copy" data-text="' + esc(text) + '" title="Click to copy">' + esc(text) + '</button>'; }
 function whereLink(where) {
   const env = SIT.def.environment || {};
-  const url = /^https?:\/\//.test(where) ? where : (env.url && where.startsWith('/') ? env.url.replace(/\/$/, '') + where : '');
+  const url = httpUrl(where) ? where : (httpUrl(env.url) && where.startsWith('/') ? env.url.replace(/\/$/, '') + where : '');
   return url ? '<a class="path" href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(where) + '</a>' : '<span class="path">' + esc(where) + '</span>';
 }
 const signInOf = (v) => (typeof v === 'string' ? { as: v, note: '' } : v || null);
@@ -418,7 +456,7 @@ function stepHtml(st) {
   let h = '<div class="step' + (r.result ? ' r-' + r.result : '') + (open ? ' open' : '') + '" data-n="' + st.n + '" id="st-' + st.n + '">'
     + '<span class="num">' + st.n + '</span><button type="button" class="hd" data-act="step-toggle" aria-expanded="' + open + '"><b>' + inline(title) + '</b>'
     + (st.smokes || []).map((x) => '<span class="sm">' + esc(x) + '</span>').join('')
-    + (r.result ? ' ' + pill({ pass: 'Pass', fail: 'Fail', skip: 'Skip' }[r.result], { pass: 'ok', fail: 'bad', skip: 'warn' }[r.result]) : '')
+    + (r.result ? ' ' + pill({ pass: 'Pass', fail: 'Fail', skip: 'Skip' }[r.result], { pass: 'ok', fail: 'bad', skip: 'warn' }[r.result]) + (r.by ? ' <span class="muted">' + esc(r.by) + '</span>' : '') : '')
     + '<span class="time">' + (r.seconds ? clock(r.seconds) : '') + '</span></button>';
   if (!open) {
     const bits = [r.note ? r.note.slice(0, 140) : '', (r.shots || []).length ? plural(r.shots.length, 'screenshot') : ''].filter(Boolean).join(' · ');
@@ -453,7 +491,7 @@ function drawSitting() {
   let h = '<h1>' + esc(S.title) + exampleTag(S.example) + (SIT.closed ? ' ' + pill('closed') : '') + '</h1>' + (S.intro ? '<p class="lede">' + inline(S.intro) + '</p>' : '');
   if (SIT.closed && S.outcome) h += '<div class="card"><b>Outcome</b><div>' + inline(S.outcome) + '</div></div>';
   h += '<div class="card"><dl class="info">'
-    + '<dt>Where</dt><dd>' + esc(env.name || '') + (env.url ? ' · <a href="' + esc(env.url) + '" target="_blank" rel="noopener">' + esc(env.url) + '</a>' : '') + '</dd>'
+    + '<dt>Where</dt><dd>' + esc(env.name || '') + (env.url ? ' · ' + (httpUrl(env.url) ? '<a href="' + esc(env.url) + '" target="_blank" rel="noopener">' + esc(env.url) + '</a>' : esc(env.url)) : '') + '</dd>'
     + (who ? '<dt>Sign in as</dt><dd>' + chip(who.as) + (who.note ? ' <span class="muted">' + inline(who.note) + '</span>' : '') + '</dd>' : '')
     + (list(S.prerequisites).length ? '<dt>Before you start</dt><dd>' + list(S.prerequisites).map(inline).join('<br>') + '</dd>' : '')
     + (SIT.linked.length ? '<dt>Covers</dt><dd>' + SIT.linked.map((l) => '<span class="sm" title="' + esc(l.missing ? 'Not in the smoke list being read yet' : l.title) + '">' + esc(l.id) + '</span>' + (l.missing ? ' <span class="muted">(not merged yet)</span>' : '')).join(' ') + '</dd>' : '')
@@ -589,8 +627,9 @@ PAGES.metrics = async () => {
 
 PAGES.page = async (name) => {
   const p = META.pages.find((x) => x.file === name + '.html');
-  if (!p) return '<div class="empty">No such project page.</div>';
-  return '<h1>' + esc(p.title) + '</h1><p class="lede">A project page from <code>devdash/pages/' + esc(p.file) + '</code>. <a href="/pages/' + esc(p.file) + '" target="_blank" rel="noopener">Open on its own</a></p><iframe class="page" src="/pages/' + esc(p.file) + '" title="' + esc(p.title) + '"></iframe>';
+  if (!p) return '<div class="empty">No such page.</div>';
+  if (isGuest()) return '<h1>' + esc(p.title) + '</h1><p class="lede"><a href="/pages/' + esc(p.file) + '" target="_blank" rel="noopener">Open on its own</a></p><iframe class="page" src="/pages/' + esc(p.file) + '" title="' + esc(p.title) + '"></iframe>';
+  return '<h1>' + esc(p.title) + '</h1><p class="lede">A project page from <code>devdash/pages/' + esc(p.file) + '</code>. ' + (p.guest ? 'Guests of this dash can open it. ' : 'Only owners can open it. ') + '<a href="/pages/' + esc(p.file) + '" target="_blank" rel="noopener">Open on its own</a></p><iframe class="page" src="/pages/' + esc(p.file) + '" title="' + esc(p.title) + '"></iframe>';
 };
 
 // ---- events ----------------------------------------------------------------
@@ -600,6 +639,12 @@ const stepOf = (el) => { const s = el.closest('.step'); return s ? Number(s.data
 const ACTIONS = {
   refresh: async () => { await api('/api/refresh'); await loadMeta(); await show(); toast('Read again'); },
   theme: () => theme(theme() ? 'light' : 'dark'),
+  // Through the outer gate, the gate's own sign-out address ends the session.
+  // With the token, the dash clears this device's cookie.
+  signout: async () => {
+    if (META.signedIn === 'gate') { location.href = '/cdn-cgi/access/logout'; return; }
+    try { await api('/logout', {}); location.href = '/login'; } catch (err) { toast(err.message, true); }
+  },
   'lightbox-close': () => $('#lightbox').classList.remove('show'),
   zoom: (el) => { $('#lightbox-img').src = el.src; $('#lightbox').classList.add('show'); },
   copy: (el) => { const t = el.dataset.text; if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Copied ' + t), () => toast('Could not copy', true)); },

@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, IS_LINKED_WORKTREE, config } from '../lib/root.mjs';
-import { owed, hookState, saveHookState, describeResults } from '../lib/owed.mjs';
+import { owed, hookState, saveHookState, describeResults, whoUsed, fromGuest, GUEST_RULE } from '../lib/owed.mjs';
 
 const deadline = setTimeout(() => process.exit(0), 6000);
 
@@ -38,7 +38,7 @@ try {
     const fresh = o.results.filter((e) => e.n > s.notified);
     if (fresh.length) {
       s.notified = Math.max(...fresh.map((e) => e.n));
-      reasons.push('The owner just used the dev dash: ' + describeResults(fresh).join('; ') + '. Run `node devdash/scripts/results.mjs` now, record what it shows, commit, and run the --ack command it prints.');
+      reasons.push(whoUsed(fresh, 'just') + ': ' + describeResults(fresh).join('; ') + '. ' + (fresh.some(fromGuest) ? GUEST_RULE + ' ' : '') + 'Run `node devdash/scripts/results.mjs` now, record what it shows, commit, and run the --ack command it prints.');
     }
 
     const newlyUncovered = o.uncovered.filter((id) => !s.uncoveredTold.includes(id));

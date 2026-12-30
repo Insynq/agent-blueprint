@@ -79,7 +79,8 @@
       "lib/",
       "package-lock.json",
       "package.json",
-      "packs/"
+      "packs/",
+      "test/"
     ]
   },
   "default_action_on_conflict": {

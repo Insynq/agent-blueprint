@@ -1,6 +1,7 @@
 // The owner's data: answers, sitting results, screenshots, the journal, the
-// tokens and received metrics. Only the dash server writes these, with one
-// exception: devdash/scripts/results.mjs moves the agent's cursor.
+// tokens and received metrics. Only the dash server writes these, with two
+// exceptions: devdash/scripts/results.mjs moves the agent's cursor, and
+// devdash/scripts/start.mjs new-token replaces the token.
 //
 // Layout under DATA (devdash/.data in the main checkout unless DEVDASH_DATA):
 //   answers/<run>.json                 the owner's answers to a question run
@@ -16,7 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA, atomicWrite, readJson, nowIso, config } from './root.mjs';
-import { ID, lines } from './validate.mjs';
+import { ID, lines, forGuests } from './validate.mjs';
 
 export class Refused extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -32,7 +33,29 @@ export function ensureData() {
     if (!fs.existsSync(fp)) fs.writeFileSync(fp, crypto.randomBytes(24).toString('hex') + '\n', { mode: 0o600 });
   }
 }
+// Read on every request, so a new token takes effect at once.
 export const token = (name = 'token') => { try { return fs.readFileSync(file(name), 'utf8').trim(); } catch { return ''; } };
+
+// Replace the token. Every device signed in with the old one is signed out,
+// because the old value no longer matches anything.
+export function newToken(name = 'token') {
+  fs.mkdirSync(DATA, { recursive: true });
+  const tmp = file(name + '.tmp-' + process.pid);
+  fs.writeFileSync(tmp, crypto.randomBytes(24).toString('hex') + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, file(name));
+}
+
+// ---- who did it -------------------------------------------------------------
+//
+// Every record keeps a name and, beside it, a role. `who` is { name, role } for
+// a person the server signed in through the outer gate, and absent for the
+// dash's owner at their own machine or with the token. Both values come from
+// what the server established about the request. Nothing the browser sends can
+// set them.
+
+const nameOf = (who) => (who && who.name) || config().owner || '';
+const roleOf = (who) => (who && who.role === 'guest' ? 'guest' : 'owner');
+function sign(rec, who, key = 'by') { rec[key] = nameOf(who); rec[key + 'Role'] = roleOf(who); return rec; }
 
 // ---- journal and the agent's cursor ---------------------------------------
 
@@ -60,14 +83,15 @@ export function acknowledge(upTo) {
 
 export const getAnswers = (id) => readJson(file('answers', id + '.json'), null);
 
-function blankAnswers(run) { return { id: run.id, owner: config().owner || '', answers: {}, general: '', submittedAt: '', savedAt: '' }; }
+function blankAnswers(run, who) { return { id: run.id, owner: nameOf(who), answers: {}, general: '', submittedAt: '', savedAt: '' }; }
 
-export function saveAnswer(run, body) {
+export function saveAnswer(run, body, who) {
   if ((run.status || 'active') !== 'active') throw new Refused(409, 'This run is archived. Its answers are final.');
   const q = run.questions.find((x) => x.id === body.question);
   if (!q) throw new Refused(400, 'No such question in this run.');
-  const a = getAnswers(run.id) || blankAnswers(run);
+  const a = getAnswers(run.id) || blankAnswers(run, who);
   const cur = a.answers[q.id] || { pick: '', label: '', own: '', note: '' };
+  const was = { pick: cur.pick, own: cur.own, note: cur.note };
   if (body.pick !== undefined) {
     const opt = q.options.find((o) => o.key === body.pick);
     if (body.pick !== '' && body.pick !== 'own' && !opt) throw new Refused(400, 'No such option.');
@@ -76,6 +100,13 @@ export function saveAnswer(run, body) {
   }
   if (body.own !== undefined) cur.own = cap(body.own, 8000);
   if (body.note !== undefined) cur.note = cap(body.note, 8000);
+  // One sheet can be shared by several people, so each part of an answer
+  // carries whoever last changed that part: the pick, the own answer and the
+  // note are signed apart. Someone who later picks another option does not
+  // take over the words another person wrote.
+  if (cur.pick !== was.pick) sign(cur, who);
+  if (cur.own !== was.own) sign(cur, who, 'ownBy');
+  if (cur.note !== was.note) sign(cur, who, 'noteBy');
   // Keep what was asked beside the answer, so a later edit to the question
   // cannot change what the owner appears to have agreed to.
   cur.asked = q.question;
@@ -90,25 +121,55 @@ export function saveAnswer(run, body) {
 
 export const isAnswered = (x) => !!x && ((x.pick && x.pick !== 'own') || (x.pick === 'own' && (x.own || '').trim()) || (x.note || '').trim() !== '' || (x.own || '').trim() !== '');
 
-export function submitAnswers(run, body) {
+export function submitAnswers(run, body, who) {
   if ((run.status || 'active') !== 'active') throw new Refused(409, 'This run is archived. Its answers are final.');
-  const a = getAnswers(run.id) || blankAnswers(run);
-  if (body.general !== undefined) a.general = cap(body.general, 8000);
+  const a = getAnswers(run.id) || blankAnswers(run, who);
+  if (body.general !== undefined) setGeneral(a, body.general, who);
   const answered = run.questions.filter((q) => isAnswered(a.answers[q.id])).length;
   if (!answered && !a.general.trim()) throw new Refused(400, 'Nothing has been answered yet.');
   a.submittedAt = nowIso();
   a.savedAt = a.submittedAt;
   a.changedSinceSubmit = false;
-  a.owner = config().owner || a.owner || '';
+  // An answer saved before names were kept has neither a name nor a role. On a
+  // run only owners can open, it belongs to whoever held the sheet. On a run
+  // open to guests nobody can say who wrote it, so it is left without a name
+  // and the results reader handles it as a guest's.
+  const open = forGuests(run);
+  if (!open) for (const x of Object.values(a.answers)) if (isAnswered(x) && !x.by && !x.byRole) { x.by = a.owner || config().owner || ''; x.byRole = 'owner'; }
+  sign(a, who, 'submittedBy');
+  a.owner = a.submittedBy || a.owner || '';
   atomicWrite(file('answers', run.id + '.json'), a);
-  journal({ kind: 'answers.submitted', id: run.id, answered, total: run.questions.length });
+  const line = sign({ kind: 'answers.submitted', id: run.id, answered, total: run.questions.length }, who);
+  // Whoever submits, the line says when the sheet holds words or picks from a
+  // guest, so the session hooks can say so too.
+  if (open && hasGuestText(a)) line.withGuest = true;
+  journal(line);
   return a;
 }
 
-export function saveGeneral(run, text) {
+// Does a sheet on a run open to guests hold anything a guest gave? A part with
+// no role recorded counts, because on such a run nobody can say who gave it.
+// An own answer saved before it was signed apart falls back to the answer's.
+export function hasGuestText(a) {
+  const g = (role) => role !== 'owner';
+  const has = (t) => String(t || '').trim() !== '';
+  if (has(a.general) && g(a.generalByRole)) return true;
+  return Object.values(a.answers || {}).some((x) => isAnswered(x) && (
+    (x.pick && g(x.byRole))
+    || (has(x.own) && g(x.ownBy === undefined ? x.byRole : x.ownByRole))
+    || (has(x.note) && g(x.noteByRole))));
+}
+
+function setGeneral(a, text, who) {
+  const t = cap(text, 8000);
+  if (t !== a.general) sign(a, who, 'generalBy');
+  a.general = t;
+}
+
+export function saveGeneral(run, text, who) {
   if ((run.status || 'active') !== 'active') throw new Refused(409, 'This run is archived. Its answers are final.');
-  const a = getAnswers(run.id) || blankAnswers(run);
-  a.general = cap(text, 8000);
+  const a = getAnswers(run.id) || blankAnswers(run, who);
+  setGeneral(a, text, who);
   a.savedAt = nowIso();
   if (a.submittedAt) a.changedSinceSubmit = true;
   atomicWrite(file('answers', run.id + '.json'), a);
@@ -162,14 +223,14 @@ export function counts(sit, res) {
   return c;
 }
 
-export function sittingAction(sit, action, body = {}) {
+export function sittingAction(sit, action, body = {}, who) {
   if ((sit.status || 'active') !== 'active') throw new Refused(409, 'This sitting is closed.');
   if (action === 'start') {
     let res = getResults(sit.id);
     if (res) throw new Refused(409, 'This sitting has already been started.');
-    res = { id: sit.id, title: sit.title, owner: config().owner || '', state: 'running', startedAt: nowIso(), finishedAt: '', activeSeconds: 0, currentStep: 1, lastTick: nowIso(), note: '', steps: {} };
+    res = { id: sit.id, title: sit.title, owner: nameOf(who), state: 'running', startedAt: nowIso(), finishedAt: '', activeSeconds: 0, currentStep: 1, lastTick: nowIso(), note: '', steps: {} };
     for (const st of sit.steps) res.steps[st.n] = blankStep();
-    journal({ kind: 'sitting.started', id: sit.id });
+    journal(sign({ kind: 'sitting.started', id: sit.id }, who));
     return save(res);
   }
   if (action === 'reopen') {
@@ -177,7 +238,7 @@ export function sittingAction(sit, action, body = {}) {
     if (res.state !== 'finished') throw new Refused(409, 'This sitting is not finished.');
     res.state = 'paused';
     res.finishedAt = '';
-    journal({ kind: 'sitting.reopened', id: sit.id });
+    journal(sign({ kind: 'sitting.reopened', id: sit.id }, who));
     return save(res);
   }
   const res = load(sit);
@@ -185,20 +246,26 @@ export function sittingAction(sit, action, body = {}) {
   if (action === 'tick') { credit(res, step); return save(res); }
   if (action === 'pause') { credit(res, step); res.state = 'paused'; return save(res); }
   if (action === 'resume') { res.state = 'running'; res.lastTick = nowIso(); if (step) res.currentStep = step; return save(res); }
-  if (action === 'note') { credit(res, step); res.note = cap(body.note, 8000); return save(res); }
+  const setNote = (text) => { const t = cap(text, 8000); if (t !== res.note) sign(res, who, 'noteBy'); res.note = t; };
+  if (action === 'note') { credit(res, step); setNote(body.note); return save(res); }
   if (action === 'finish') {
     credit(res, step);
-    if (body.note !== undefined) res.note = cap(body.note, 8000);
+    if (body.note !== undefined) setNote(body.note);
     res.state = 'finished';
     res.finishedAt = nowIso();
+    sign(res, who, 'finishedBy');
+    // The sitting's owner is whoever passed its steps, so a reader that knows
+    // only this one field still names the right people.
+    const passers = [...new Set(sit.steps.map((s) => res.steps[s.n]).filter((x) => x && x.result === 'pass' && x.by).map((x) => x.by))];
+    if (passers.length) res.owner = passers.join(' and ');
     const c = counts(sit, res);
-    journal({ kind: 'sitting.finished', id: sit.id, ...c, seconds: Math.round(res.activeSeconds) });
+    journal(sign({ kind: 'sitting.finished', id: sit.id, ...c, seconds: Math.round(res.activeSeconds) }, who));
     return save(res);
   }
   throw new Refused(404, 'Unknown action.');
 }
 
-export function saveStep(sit, n, body) {
+export function saveStep(sit, n, body, who) {
   const st = sit.steps.find((s) => s.n === n);
   if (!st) throw new Refused(404, 'No such step.');
   const res = load(sit);
@@ -206,7 +273,11 @@ export function saveStep(sit, n, body) {
   const cur = res.steps[n] || (res.steps[n] = blankStep());
   if (body.result !== undefined) {
     if (!['pass', 'fail', 'skip', ''].includes(body.result)) throw new Refused(400, 'Result must be pass, fail or skip.');
-    if (cur.result !== body.result) journal({ kind: 'sitting.step', id: sit.id, step: n, result: body.result || 'cleared', smokes: st.smokes || [] });
+    if (cur.result !== body.result) {
+      journal(sign({ kind: 'sitting.step', id: sit.id, step: n, result: body.result || 'cleared', smokes: st.smokes || [] }, who));
+      // The name follows the result: whoever last set it, and nobody once it is cleared.
+      if (body.result) sign(cur, who); else { cur.by = ''; cur.byRole = ''; }
+    }
     cur.result = body.result;
     cur.at = body.result ? nowIso() : '';
     // What the owner was shown when they answered.
@@ -216,7 +287,7 @@ export function saveStep(sit, n, body) {
     if (!Array.isArray(body.checks) || body.checks.length > 40 || body.checks.some((x) => typeof x !== 'boolean')) throw new Refused(400, 'Bad checklist.');
     cur.checks = body.checks;
   }
-  if (body.note !== undefined) cur.note = cap(body.note, 8000);
+  if (body.note !== undefined) { const t = cap(body.note, 8000); if (t !== cur.note) sign(cur, who, 'noteBy'); cur.note = t; }
   if (body.captions && typeof body.captions === 'object') {
     for (const s of cur.shots) if (typeof body.captions[s.file] === 'string') s.caption = cap(body.captions[s.file], 500);
   }
@@ -238,7 +309,7 @@ export function imageType(buf) {
 
 export const SHOT_NAME = /^s\d{1,2}-\d{8}-\d{6}-[0-9a-f]{6}\.(?:png|jpg|gif|webp)$/;
 
-export function addShot(sit, n, buf) {
+export function addShot(sit, n, buf, who) {
   if (!sit.steps.some((s) => s.n === n)) throw new Refused(404, 'No such step.');
   const ext = imageType(buf);
   if (!ext) throw new Refused(415, 'Images only: PNG, JPEG, WebP or GIF.');
@@ -253,12 +324,12 @@ export function addShot(sit, n, buf) {
   const dir = file('sittings', sit.id, 'shots');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name), buf);
-  cur.shots.push({ file: name, caption: '', at: nowIso() });
-  journal({ kind: 'sitting.shot', id: sit.id, step: n, file: name });
+  cur.shots.push(sign({ file: name, caption: '', at: nowIso() }, who));
+  journal(sign({ kind: 'sitting.shot', id: sit.id, step: n, file: name }, who));
   return { file: name, results: save(res) };
 }
 
-export function removeShot(sit, n, name) {
+export function removeShot(sit, n, name, who) {
   if (!SHOT_NAME.test(String(name))) throw new Refused(400, 'Bad file name.');
   const res = load(sit);
   const cur = res.steps[n];
@@ -269,7 +340,7 @@ export function removeShot(sit, n, name) {
     fs.renameSync(from, file('trash', sit.id + '--' + name)); // kept, never deleted
   }
   cur.shots = cur.shots.filter((s) => s.file !== name);
-  journal({ kind: 'sitting.shot-removed', id: sit.id, step: n, file: name });
+  journal(sign({ kind: 'sitting.shot-removed', id: sit.id, step: n, file: name }, who));
   return save(res);
 }
 

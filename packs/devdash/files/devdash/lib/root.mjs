@@ -63,6 +63,7 @@ const DEFAULTS = {
   autostart: true,          // SessionStart starts the server if it is not running
   logNudgeMinutes: 90,      // Stop-hook reminder to write the daily log; 0 turns it off
   idleDays: 3,              // an untouched sitting is flagged after this many days
+  access: null,             // { slug, file, aud }: sign-in through an outer gate; off by default
 };
 
 export function config() {
@@ -71,6 +72,16 @@ export function config() {
   const c = { ...DEFAULTS, ...file };
   if (process.env.DEVDASH_PORT) c.port = Number(process.env.DEVDASH_PORT);
   if (process.env.DEVDASH_REF) c.readRef = process.env.DEVDASH_REF;
+  // Sign-in through an outer gate (lib/access.mjs). It is off unless a slug
+  // names this dash. Whoever hosts the dash can set it from the environment,
+  // without editing the project's settings; config.json wins when it sets one.
+  const a = c.access && typeof c.access === 'object' ? c.access : {};
+  const slug = String(a.slug || process.env.DEVDASH_ACCESS_SLUG || '').trim();
+  c.access = slug ? {
+    slug,
+    file: String(process.env.DEVDASH_ACCESS_FILE || a.file || ''), // empty: the default in lib/access.mjs
+    aud: String(process.env.DEVDASH_ACCESS_AUD || a.aud || '').trim(),
+  } : null;
   if (!c.project) c.project = path.basename(ROOT);
   if (!Number.isInteger(c.port) || c.port < 1 || c.port > 65535) c.port = DEFAULTS.port;
   if (!Array.isArray(c.environments)) c.environments = [];

@@ -29,6 +29,16 @@ function common(d, id, statuses, p) {
 export function validateRun(run, id) {
   const p = [];
   if (!common(run, id, ['active', 'archived'], p)) return p;
+  // "audience": "guest" opens the run to guests (devdash/README.md). Any other
+  // value opens nothing, but it must still be a word or a list of words.
+  if (run.audience !== undefined && ![].concat(run.audience).every((x) => isStr(x) && /^[a-z][a-z0-9-]*$/.test(x))) {
+    p.push('audience must be "guest", or left out for a run only owners see.');
+  }
+  // A guest is not shown the recommendation or its reason unless the run says
+  // "guestsSeeRecommendation": true.
+  if (run.guestsSeeRecommendation !== undefined && typeof run.guestsSeeRecommendation !== 'boolean') {
+    p.push('guestsSeeRecommendation must be true or false.');
+  }
   if (run.groups !== undefined) {
     if (!Array.isArray(run.groups) || run.groups.some((g) => !isObj(g) || !filled(g.key) || !filled(g.title))) {
       p.push('groups must be a list of {key, title}.');
@@ -106,6 +116,18 @@ export function validateSitting(s, id) {
     p.push('smokes must be a list of ledger IDs.');
   }
   return p;
+}
+
+// A question run is the owners' unless it says "audience": "guest".
+export const forGuests = (run) => !!run && [].concat(run.audience || []).includes('guest');
+
+// What a guest is sent of a run and its answers: everything except the
+// recommendation and its reason, unless the run says guests may see them.
+export function forGuestEyes(run, answers) {
+  if (run.guestsSeeRecommendation === true) return { run, answers };
+  const strip = ({ recommend, reason, ...q }) => q;
+  const sheet = answers && { ...answers, answers: Object.fromEntries(Object.entries(answers.answers || {}).map(([k, { recommended, ...x }]) => [k, x])) };
+  return { run: { ...run, questions: run.questions.map(strip) }, answers: sheet };
 }
 
 // Every smoke ID a sitting covers: the union of its steps' lists and its own.

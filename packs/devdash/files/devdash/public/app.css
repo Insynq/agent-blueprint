@@ -41,9 +41,10 @@ nav a:hover{background:var(--panel);text-decoration:none}
 nav a.on{background:var(--accentbg);box-shadow:inset 3px 0 var(--accent)}
 nav .n{font:600 11px var(--mono);color:var(--bg);background:var(--accent);border-radius:99px;padding:1px 7px}
 nav .n.zero{display:none}
+.aud{font-size:11px;font-weight:400;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:0 6px;white-space:nowrap;vertical-align:middle}
 .side-foot{padding:12px 8px 0;font-size:12px;color:var(--muted)}
 .reading{margin-bottom:8px;overflow-wrap:anywhere}
-.side-btns{display:flex;gap:6px}
+.side-btns{display:flex;flex-wrap:wrap;gap:6px}.side-btns button{white-space:nowrap}
 .side-btns button,.btn{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 10px;font-size:13px;color:var(--text)}
 .btn:hover,.side-btns button:hover{border-color:var(--accentline)}
 .btn.primary,button.primary{background:var(--accent);border:1px solid var(--accent);color:#fff;border-radius:8px;padding:8px 16px;font-weight:600}
@@ -106,6 +107,7 @@ details>summary{cursor:pointer;color:var(--muted);font-size:13px;margin:10px 0}
 .qtitle{font-size:18px;font-weight:650;line-height:1.4;flex:1}
 .qok{display:none;flex:none;font-size:12px;color:var(--ok);background:var(--okbg);border:1px solid var(--okline);border-radius:999px;padding:2px 9px;margin-top:3px}
 .qcard.ans .qok{display:inline-block}
+.ownby{color:var(--soft)}
 .qlabel{font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:16px 0 6px}
 .qlabel small{text-transform:none;letter-spacing:0;font-weight:400}
 .qctx{color:var(--soft)}.qctx p{margin:0 0 10px}.qctx p:last-child{margin:0}.qctx ul{margin:0 0 10px;padding-left:22px}
@@ -199,6 +201,8 @@ iframe.page{width:100%;height:80vh;border:1px solid var(--line);border-radius:8p
   .step{padding-left:44px}.step .num{left:10px}
   .vbtn{flex:1;padding:12px 8px}
   .qcard{padding:14px}
+  /* The "answered by" tag drops below the question instead of squeezing it. */
+  .qhead{flex-wrap:wrap}.qtitle{flex:1 1 70%;min-width:0}
   .ref{width:calc(50% - 7px)}
   .clock{font-size:22px}
 }
