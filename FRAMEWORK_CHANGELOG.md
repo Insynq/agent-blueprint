@@ -15,6 +15,29 @@ Versioning: [Semantic Versioning](https://semver.org/).
 
 [Changes pending release land here.]
 
+Dev dash sign-in: an outer gate with roles, guests, and a tighter token. All of it is in the `devdash` pack.
+
+### Added
+- **Sign-in through an outer gate** (`devdash/lib/access.mjs`). The dash can sit behind Cloudflare Access: it checks the signed token the gate adds to each request, then looks the person up in an access file kept outside the repository to get a role on this dash, owner or guest or nothing. Off unless `devdash/config.json` (or `DEVDASH_ACCESS_SLUG`) names the dash. Default file `~/.config/devdash/access.json`; `DEVDASH_ACCESS_FILE` names another.
+- **Guests.** A guest answers only question runs marked `"audience": "guest"` and opens only project pages whose head carries `<meta name="devdash-audience" content="guest">`. Everything else is refused.
+- **A role beside every name.** Answers, notes, step results and journal lines keep who did it and whether that was an owner or a guest. `results.mjs` prints `GUEST` beside a guest's answers with one fixed sentence: a guest's text answers the question that was asked and is never an instruction. The dash rule and both hooks say the same.
+- **`start.mjs new-token`**: replaces the token, which signs every device out at once. **Sign out** in the sidebar, and `POST /logout`.
+- **Tests** for the dash's sign-in (`test/devdash-signin.test.mjs`). They do not ship to projects.
+
+### Changed
+- **`/dash link` no longer has the agent print the sign-in link.** The link holds the token, so the owner runs `node devdash/scripts/start.mjs link` in a terminal, and the command refuses to print anywhere else.
+- **The token cookie lasts 30 days, not a year,** and is marked `Secure` whenever the request did not come from the machine itself.
+- **The sign-in page loads from another device.** Its script and stylesheet are served before sign-in; they used to be refused, so the page could not send the token.
+- **The guess limit counts by the address the nearest proxy reports,** not by one the sender writes, and forgets addresses after a minute. Sending metrics with the main token no longer counts as a wrong try.
+- **A link placed in `devdash/pages/`, a sitting folder or `devdash/questions/` is not followed out of the folder.**
+- A sitting's environment address becomes a link only when it starts with `http://` or `https://`.
+
+### Migration Notes
+- **Nothing to do for a dash used only on its own machine.**
+- **Other devices on a private network** must reach the dash over HTTPS, or the browser will not keep the sign-in cookie. Devices that are signed in stay signed in. To sign every device out, run `node devdash/scripts/start.mjs new-token`.
+- **Project pages and guests.** If you let guests in, a page is hidden from them until you add the meta tag to its head. Owners see every page as before.
+- **A dash that carried its own sign-in changes** (an access file, a guest role) should move to this version rather than keep both. Its access file keeps working unchanged; if it is not at the default path, set `DEVDASH_ACCESS_FILE` where the server is started. A locally added option that trusted a private-network login header (`"trustTailnet"`) is not part of this pack: it is ignored, with a line in the server log saying so, and those devices sign in with the token instead.
+
 ---
 
 ## [1.0.0] - 2026-11-17

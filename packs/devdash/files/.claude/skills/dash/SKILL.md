@@ -1,7 +1,7 @@
 ---
 name: dash
 description: Use when the owner asks for the dev dash or its link, when you are unsure it is running or current, when a hook says the dash is owed something, or before telling the owner work is ready for them. To write a new question run use /dash-questions; to write a sitting use /dash-sitting.
-argument-hint: "[start | check | link | stop]"
+argument-hint: "[start | check | link | new-token | stop]"
 ---
 
 # Dash
@@ -12,7 +12,13 @@ Make the dev dash available and right. Done means the server is answering, the o
 
 This skill may be run without asking, by you or by another skill. Everything it does is covered by the standing authorisation in `.claude/rules/devdash.md`: it starts a server bound to this machine and commits documentation. It never touches product code.
 
-If the request is `stop`, run `node devdash/scripts/start.mjs stop` and say so. If it is `link`, run `node devdash/scripts/start.mjs link` and pass on what it prints, with the warning that the link is a password. Otherwise do all of the following; `start` and `check` differ only in what the owner is waiting to hear.
+If the request is `stop`, run `node devdash/scripts/start.mjs stop` and say so.
+
+If it is `link`, do not run the command. Tell the owner to run `node devdash/scripts/start.mjs link` themselves, in a terminal, and to open the link it shows on the other device. The link holds the dash's token, which is a password, and anything you run or print is kept in the session transcript; the command refuses to print outside a terminal for the same reason. Do not read `devdash/.data/token` either. Add that the device stays signed in for 30 days and that **Sign out** in the dash's sidebar ends it sooner.
+
+If it is `new-token`, or the owner says a link, a cookie or a device may be in the wrong hands, run `node devdash/scripts/start.mjs new-token` and tell them what it did: every device is signed out at once, and each needs a new link, which they make themselves as above. It prints no token. Run it only when the owner asked in this conversation, because it signs them out everywhere.
+
+Otherwise do all of the following; `start` and `check` differ only in what the owner is waiting to hear.
 
 ## 1. Start it
 
