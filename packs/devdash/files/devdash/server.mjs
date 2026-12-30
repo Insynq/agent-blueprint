@@ -21,8 +21,9 @@ import { ROOT, DASH_DIR, DATA, IS_REPO, IS_LINKED_WORKTREE, config, git, localDa
 import * as sources from './lib/sources.mjs';
 import * as store from './lib/store.mjs';
 import { Refused } from './lib/store.mjs';
-import { REF_SHOT, sittingSmokes, forGuests } from './lib/validate.mjs';
+import { REF_SHOT, sittingSmokes, forGuests, forGuestEyes } from './lib/validate.mjs';
 import { accessWho } from './lib/access.mjs';
+import { makeLimiter } from './lib/limiter.mjs';
 
 const cfg = config();
 const PORT = cfg.port;
@@ -100,27 +101,23 @@ function note(what, who = 'unknown') {
 // list is read only when the request came from this machine, where the proxies
 // the dash is published through run; from anywhere else the sender writes all
 // of it, and the socket's own address is used.
-const fails = new Map(); // address -> times of recent wrong tokens
-let sweptAt = 0;
+//
+// The dash therefore expects every proxy in front of it to add the address it
+// received to X-Forwarded-For. A request from this machine with no such header
+// (an SSH tunnel, for example) is counted under the loopback address, so all
+// such devices share one count.
+const fails = makeLimiter({ max: 10, windowMs: 60000 });
 function clientKey(req) {
   const list = loopback(req) ? String(req.headers['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean) : [];
   return String(list.pop() || req.socket.remoteAddress || '').slice(0, 64);
 }
-const recentFails = (key) => (fails.get(key) || []).filter((t) => t > Date.now() - 60000);
 function limited(req) {
-  if (recentFails(clientKey(req)).length < 10) return false;
+  if (!fails.locked(clientKey(req))) return false;
   note('token: too many wrong tries from one address, locked for a minute');
   return true;
 }
 function failed(req) {
-  const now = Date.now();
-  const key = clientKey(req);
-  fails.set(key, [...recentFails(key), now]);
-  // Forget addresses with nothing recent, so the list cannot grow without end.
-  if (now - sweptAt > 15000 || fails.size > 5000) {
-    sweptAt = now;
-    for (const [k, v] of fails) if (!v.some((t) => t > now - 60000)) fails.delete(k);
-  }
+  fails.fail(clientKey(req));
   note('token: wrong token');
 }
 
@@ -240,7 +237,7 @@ function runView(item) {
   return {
     id: item.id, title: item.title || item.id, from: item.from, problems: item.problems,
     date: (item.def && item.def.date) || '', status: (item.def && item.def.status) || 'active', outcome: (item.def && item.def.outcome) || '',
-    example: !!(item.def && item.def.example), total, answered,
+    example: !!(item.def && item.def.example), guest: forGuests(item.def), total, answered,
     submittedAt: (a && a.submittedAt) || '', changedSinceSubmit: !!(a && a.changedSinceSubmit),
   };
 }
@@ -329,15 +326,29 @@ const PAGE_NAME = /^[a-z0-9][a-z0-9-]*\.html$/;
 //
 //   <meta name="devdash-audience" content="guest">
 //
-// Only the head counts, with comments taken out, so a tag quoted further down
-// the page or commented out opens nothing.
+// Only a real head counts: the page must have a <head> and a </head>, and
+// comments and the insides of script, style, title, textarea and template
+// blocks are taken out first. So a tag quoted further down the page, commented
+// out, or written inside a script string opens nothing, and a page with no head
+// is the owner's.
+const RAW_BLOCK = /<(script|style|title|textarea|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+function headOf(text) {
+  const clean = text.replace(/<!--[\s\S]*?-->/g, '').split('<!--')[0].replace(RAW_BLOCK, '');
+  const open = /<head\b[^>]*>/i.exec(clean);
+  if (!open) return '';
+  const rest = clean.slice(open.index + open[0].length);
+  const end = /<\/head\s*>/i.exec(rest);
+  if (!end) return '';
+  const head = rest.slice(0, end.index);
+  return /<body\b/i.test(clean.slice(0, open.index)) || /<body\b/i.test(head) ? '' : head;
+}
 function pageInfo(name) {
   const fp = PAGE_NAME.test(name) ? inside(PAGES, name) : null;
   if (!fp) return null;
   let text = '';
   try { text = fs.readFileSync(fp, 'utf8').slice(0, 8000); } catch { return null; }
   const title = /<title>([^<]*)<\/title>/i.exec(text);
-  const head = text.split(/<\/head\s*>|<body\b/i)[0].replace(/<!--[\s\S]*?-->/g, '').split('<!--')[0];
+  const head = headOf(text);
   let guest = false;
   for (const tag of head.match(/<meta\b[^>]*>/gi) || []) {
     const attr = (k) => (new RegExp('\\s' + k + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s"\'>]+))', 'i').exec(tag) || []).slice(1).find((v) => v !== undefined) || '';
@@ -509,7 +520,7 @@ function answerRun(def, action, body, who) {
 // someone opens it on purpose.
 
 async function guestRuns() {
-  return (await sources.definitions()).runs.filter((r) => forGuests(r.def)).map(runView);
+  return (await sources.definitions()).runs.filter(sources.offeredToGuests).map(runView);
 }
 
 async function handleGuest(req, res, url) {
@@ -534,8 +545,9 @@ async function handleGuest(req, res, url) {
     if (p === '/api/questions') return send(res, 200, await guestRuns());
     if ((m = /^\/api\/questions\/([^/]+)$/.exec(p))) {
       const item = await sources.findDef('runs', m[1]);
-      if (!item || !forGuests(item.def)) return send(res, 404, { error: 'No such question run.' });
-      return send(res, 200, { ...runView(item), run: item.def, answers: store.getAnswers(item.id) });
+      if (!sources.offeredToGuests(item)) return send(res, 404, { error: 'No such question run.' });
+      const seen = forGuestEyes(item.def, store.getAnswers(item.id));
+      return send(res, 200, { ...runView(item), run: seen.run, answers: seen.answers });
     }
     return send(res, 403, { error: 'Not available.' });
   }
@@ -543,8 +555,8 @@ async function handleGuest(req, res, url) {
     if (crossSite(req)) return send(res, 403, { error: 'Cross-site requests are refused.' });
     if ((m = /^\/api\/questions\/([^/]+)\/(answer|submit|general)$/.exec(p))) {
       const item = await sources.findDef('runs', m[1]);
-      if (!item || !forGuests(item.def)) return send(res, 404, { error: 'No such question run.' });
-      return send(res, 200, { ok: true, answers: answerRun(item.def, m[2], await readJsonBody(req), req.who) });
+      if (!sources.offeredToGuests(item)) return send(res, 404, { error: 'No such question run.' });
+      return send(res, 200, { ok: true, answers: forGuestEyes(item.def, answerRun(item.def, m[2], await readJsonBody(req), req.who)).answers });
     }
     return send(res, 403, { error: 'Not available.' });
   }
@@ -594,6 +606,10 @@ async function handle(req, res) {
   const isLogin = url.pathname === '/login';
   const isLogout = req.method === 'POST' && url.pathname === '/logout';
   const isMetricsPost = req.method === 'POST' && url.pathname === '/api/metrics';
+  // While an address is locked, a read that carries the right token is still
+  // answered and a write is not, so a device already signed in keeps its view.
+  // A wrong guess is refused either way, and the token is 24 random bytes, far
+  // too many to guess at ten tries a minute.
   if (req.method === 'GET' || req.method === 'HEAD') {
     if (!owner && !isLogin && !OPEN_STATIC.has(url.pathname)) {
       if (!hasToken(req)) {

@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA, atomicWrite, readJson, nowIso, config } from './root.mjs';
-import { ID, lines } from './validate.mjs';
+import { ID, lines, forGuests } from './validate.mjs';
 
 export class Refused extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -100,9 +100,12 @@ export function saveAnswer(run, body, who) {
   }
   if (body.own !== undefined) cur.own = cap(body.own, 8000);
   if (body.note !== undefined) cur.note = cap(body.note, 8000);
-  // One sheet can be shared by several people, so each answer carries whoever
-  // last changed it, and its note whoever last changed that.
-  if (cur.pick !== was.pick || cur.own !== was.own) sign(cur, who);
+  // One sheet can be shared by several people, so each part of an answer
+  // carries whoever last changed that part: the pick, the own answer and the
+  // note are signed apart. Someone who later picks another option does not
+  // take over the words another person wrote.
+  if (cur.pick !== was.pick) sign(cur, who);
+  if (cur.own !== was.own) sign(cur, who, 'ownBy');
   if (cur.note !== was.note) sign(cur, who, 'noteBy');
   // Keep what was asked beside the answer, so a later edit to the question
   // cannot change what the owner appears to have agreed to.
@@ -127,14 +130,34 @@ export function submitAnswers(run, body, who) {
   a.submittedAt = nowIso();
   a.savedAt = a.submittedAt;
   a.changedSinceSubmit = false;
-  // An answer saved before names were kept has neither a name nor a role. Only
-  // an owner could write then, so it belongs to whoever held the sheet.
-  for (const x of Object.values(a.answers)) if (isAnswered(x) && !x.by && !x.byRole) { x.by = a.owner || config().owner || ''; x.byRole = 'owner'; }
+  // An answer saved before names were kept has neither a name nor a role. On a
+  // run only owners can open, it belongs to whoever held the sheet. On a run
+  // open to guests nobody can say who wrote it, so it is left without a name
+  // and the results reader handles it as a guest's.
+  const open = forGuests(run);
+  if (!open) for (const x of Object.values(a.answers)) if (isAnswered(x) && !x.by && !x.byRole) { x.by = a.owner || config().owner || ''; x.byRole = 'owner'; }
   sign(a, who, 'submittedBy');
   a.owner = a.submittedBy || a.owner || '';
   atomicWrite(file('answers', run.id + '.json'), a);
-  journal(sign({ kind: 'answers.submitted', id: run.id, answered, total: run.questions.length }, who));
+  const line = sign({ kind: 'answers.submitted', id: run.id, answered, total: run.questions.length }, who);
+  // Whoever submits, the line says when the sheet holds words or picks from a
+  // guest, so the session hooks can say so too.
+  if (open && hasGuestText(a)) line.withGuest = true;
+  journal(line);
   return a;
+}
+
+// Does a sheet on a run open to guests hold anything a guest gave? A part with
+// no role recorded counts, because on such a run nobody can say who gave it.
+// An own answer saved before it was signed apart falls back to the answer's.
+export function hasGuestText(a) {
+  const g = (role) => role !== 'owner';
+  const has = (t) => String(t || '').trim() !== '';
+  if (has(a.general) && g(a.generalByRole)) return true;
+  return Object.values(a.answers || {}).some((x) => isAnswered(x) && (
+    (x.pick && g(x.byRole))
+    || (has(x.own) && g(x.ownBy === undefined ? x.byRole : x.ownByRole))
+    || (has(x.note) && g(x.noteByRole))));
 }
 
 function setGeneral(a, text, who) {

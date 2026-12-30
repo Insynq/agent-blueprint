@@ -241,7 +241,12 @@ const answerOf = (qid) => (RUN.answers && RUN.answers.answers[qid]) || { pick: '
 const answered = (qid) => { const a = answerOf(qid); return !!((a.pick && a.pick !== 'own') || (a.own || '').trim() || (a.note || '').trim()); };
 // Several people can share one sheet, so a card says who answered, and says so
 // in words when that was a guest.
-const okText = (qid) => { const a = answerOf(qid); return 'answered' + (a.by ? ' by ' + a.by + (a.byRole === 'guest' ? ' (guest)' : '') : ''); };
+const byText = (name, role) => name + (role === 'guest' ? ' (guest)' : '');
+const okText = (qid) => { const a = answerOf(qid); return 'answered' + (a.by ? ' by ' + byText(a.by, a.byRole) : ''); };
+// The own answer is signed apart from the pick, so it can name someone else.
+const ownText = (qid) => { const a = answerOf(qid); return (a.own || '').trim() && a.ownBy ? 'Written by ' + byText(a.ownBy, a.ownByRole) : ''; };
+// Said in words on a run's tab and heading, as it is beside a page.
+const guestsToo = (r) => (r && r.guest && !isGuest() ? ' <span class="aud">guests too</span>' : '');
 
 PAGES.questions = async (id) => {
   const runs = await api('/api/questions');
@@ -256,12 +261,12 @@ PAGES.questions = async (id) => {
   const d = await api('/api/questions/' + pickId);
   RUN = { id: pickId, run: d.run, answers: d.answers || { answers: {}, general: '', submittedAt: '' }, meta: d, locked: d.status !== 'active' };
   const R = RUN.run;
-  const tab = (r) => '<a class="btn' + (r.id === pickId ? ' on' : '') + '" href="#/questions/' + esc(r.id) + '">' + esc(r.title) + ' <span class="muted">' + r.answered + '/' + r.total + '</span></a>';
-  h += '<h1>' + esc(R.title) + exampleTag(R.example) + (RUN.locked ? ' ' + pill('archived') : '') + '</h1><p class="lede">' + inline(R.intro || '') + '</p>';
+  const tab = (r) => '<a class="btn' + (r.id === pickId ? ' on' : '') + '" href="#/questions/' + esc(r.id) + '">' + esc(r.title) + guestsToo(r) + ' <span class="muted">' + r.answered + '/' + r.total + '</span></a>';
+  h += '<h1>' + esc(R.title) + exampleTag(R.example) + guestsToo(d) + (RUN.locked ? ' ' + pill('archived') : '') + '</h1><p class="lede">' + inline(R.intro || '') + '</p>';
   if (live.length > 1 || (live.length === 1 && live[0].id !== pickId)) h += '<div class="toolbar">' + live.map(tab).join('') + '</div>';
   if (RUN.locked && R.outcome) h += '<div class="card"><b>Outcome</b><div>' + inline(R.outcome) + '</div></div>';
   if (past.length) {
-    h += '<details' + (RUN.locked ? ' open' : '') + '><summary>Past runs (' + past.length + ')</summary>' + table(['Date', 'Run', 'Answered'], past.map((r) => '<tr><td class="mono">' + esc(r.date) + '</td><td><a href="#/questions/' + esc(r.id) + '">' + esc(r.title) + '</a><div class="muted">' + inline(r.outcome) + '</div></td><td class="mono">' + r.answered + '/' + r.total + '</td></tr>')) + '</details>';
+    h += '<details' + (RUN.locked ? ' open' : '') + '><summary>Past runs (' + past.length + ')</summary>' + table(['Date', 'Run', 'Answered'], past.map((r) => '<tr><td class="mono">' + esc(r.date) + '</td><td><a href="#/questions/' + esc(r.id) + '">' + esc(r.title) + '</a>' + guestsToo(r) + '<div class="muted">' + inline(r.outcome) + '</div></td><td class="mono">' + r.answered + '/' + r.total + '</td></tr>')) + '</details>';
   }
   const groups = R.groups && R.groups.length ? R.groups : [{ key: '', title: 'Questions for you' }];
   const inGroup = (g) => R.questions.filter((q) => (g.key ? q.group === g.key : !q.group || !groups.some((x) => x.key === q.group)));
@@ -289,7 +294,7 @@ function questionCard(q, color) {
       + (q.recommend === o.key ? ' <span class="rtag">Recommended</span>' : '') + (o.detail ? '<div class="od">' + inline(o.detail) + '</div>' : '') + '</span></button>';
   }
   h += '<button type="button" class="opt kown' + (a.pick === 'own' ? ' picked' : '') + '" data-act="pick" data-q="' + esc(q.id) + '" data-k="own" aria-pressed="' + (a.pick === 'own') + '"' + dis + '><span class="ok">+</span><span><b>Something else</b><div class="od">Write your own answer.</div></span></button></div>';
-  h += '<div class="own"' + (a.pick === 'own' || (a.own || '').trim() ? '' : ' hidden') + '><div class="qlabel">Your own answer</div><textarea data-in="own" data-q="' + esc(q.id) + '" placeholder="What should happen instead"' + dis + '>' + esc(a.own || '') + '</textarea></div>';
+  h += '<div class="own"' + (a.pick === 'own' || (a.own || '').trim() ? '' : ' hidden') + '><div class="qlabel">Your own answer <small class="ownby">' + esc(ownText(q.id)) + '</small></div><textarea data-in="own" data-q="' + esc(q.id) + '" placeholder="What should happen instead"' + dis + '>' + esc(a.own || '') + '</textarea></div>';
   if (q.recommend) h += '<div class="qrec"><div class="qlabel">Recommendation: ' + esc(q.recommend) + '</div>' + prose(q.reason) + '</div>';
   h += '<div class="qlabel">Note <small>· optional</small></div><textarea data-in="note" data-q="' + esc(q.id) + '" placeholder="Anything to add: a condition, a worry, not yet"' + dis + '>' + esc(a.note || '') + '</textarea></div>';
   return h;
@@ -306,6 +311,8 @@ function refreshRun() {
     c.classList.toggle('ans', answered(q.id));
     const ok = $('.qok', c);
     if (ok) ok.textContent = okText(q.id);
+    const ob = $('.ownby', c);
+    if (ob) ob.textContent = ownText(q.id);
   }
   const groups = RUN.run.groups && RUN.run.groups.length ? RUN.run.groups : [{ key: '' }];
   for (const g of groups) {

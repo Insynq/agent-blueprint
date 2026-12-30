@@ -9,8 +9,9 @@
 // Reads only. The one thing it writes is the cursor, on --ack. It never edits
 // answers, results, screenshots or the journal: those are the owner's.
 //
-// Every answer is printed with who gave it. A guest's is marked GUEST on the
-// same line as the text, and the run carries one fixed sentence saying what a
+// Every answer is printed with who gave it. The pick, the own answer and the
+// note each carry their own author. A guest's is marked GUEST on the same line
+// as the text, and the run carries one fixed sentence saying what a
 // guest's text is and is not.
 
 import path from 'node:path';
@@ -64,6 +65,9 @@ function runReport(item) {
       id: q.id, question: q.question, answered,
       pick: answered ? x.pick : '', label: answered ? x.label : '', own: answered ? x.own : '', note: answered ? x.note : '',
       by: answered ? x.by || '' : '', byRole: answered ? role(x.byRole) : '',
+      // The own answer is signed apart from the pick. One saved before that
+      // was done carries the answer's name.
+      ownBy: answered ? (x.ownBy === undefined ? x.by : x.ownBy) || '' : '', ownByRole: answered ? role(x.ownBy === undefined ? x.byRole : x.ownByRole) : '',
       noteBy: answered ? x.noteBy || '' : '', noteByRole: answered ? role(x.noteByRole) : '',
       recommended: q.recommend || '', asRecommended: answered && !!q.recommend && x.pick === q.recommend,
       questionChanged: answered && x.asked !== q.question ? x.asked : '',
@@ -72,7 +76,7 @@ function runReport(item) {
   const general = { text: a.general || '', by: a.generalBy || '', byRole: role(a.generalByRole) };
   const submitted = { by: a.submittedBy || a.owner || owner, byRole: role(a.submittedByRole) };
   const fromGuest = (a.submittedAt && outside(submitted.byRole)) || (general.text.trim() && outside(general.byRole))
-    || questions.some((q) => q.answered && (outside(q.byRole) || (q.note.trim() && outside(q.noteByRole))));
+    || questions.some((q) => q.answered && ((q.pick && outside(q.byRole)) || (q.own.trim() && outside(q.ownByRole)) || (q.note.trim() && outside(q.noteByRole))));
   return {
     kind: 'questions', id: item.id, title: item.def.title, file: item.file, status: item.def.status || 'active', audience: forGuests(item.def) ? 'guest' : 'owner',
     submittedAt: a.submittedAt, changedSinceSubmit: !!a.changedSinceSubmit, owner: a.owner || owner, submittedBy: submitted.by, submittedByRole: submitted.byRole,
@@ -131,10 +135,13 @@ for (const r of report.runs) {
     if (!q.answered) { out.push('      not answered'); continue; }
     // A guest's free text carries GUEST on its own line, whoever else answered.
     const by = named(q.byRole, oneLine(q.by));
+    const ownBy = named(q.ownByRole, oneLine(q.ownBy));
     const noteBy = named(q.noteByRole, oneLine(q.noteBy));
     if (q.pick && q.pick !== 'own') out.push('      Answer: ' + q.pick + '  ' + q.label + (q.recommended ? (q.asRecommended ? '   (as recommended)' : '   (you recommended ' + q.recommended + ')') : ''));
-    if (q.own.trim()) out.push('      Own answer' + (outside(q.byRole) ? ' (' + by + ')' : '') + ': ' + oneLine(q.own));
-    if (by) out.push('      Answered by: ' + by);
+    if (q.own.trim()) out.push('      Own answer' + (outside(q.ownByRole) ? ' (' + ownBy + ')' : ownBy && ownBy !== by ? ' (from ' + ownBy + ')' : '') + ': ' + oneLine(q.own));
+    // The name on the pick. An answer that is only an own answer or a note
+    // has no pick, and its text carries its own name.
+    if (by && q.pick) out.push('      Answered by: ' + by);
     if (q.note.trim()) out.push('      Note' + (outside(q.noteByRole) ? ' (' + noteBy + ')' : noteBy && noteBy !== by ? ' (from ' + noteBy + ')' : '') + ': ' + oneLine(q.note));
     if (q.questionChanged) out.push('      The question was edited after this answer. It was asked as: ' + oneLine(q.questionChanged));
   }

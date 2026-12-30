@@ -42,14 +42,16 @@ export const hookState = () => ({ notified: 0, uncoveredTold: [], logNudgeAt: 0,
 export function saveHookState(s) { try { atomicWrite(stateFile, s); } catch { /* a hook never fails a session over its own notes */ } }
 
 // The role is kept beside the name on every journal line, so a result that came
-// from a guest is always said to be a guest's.
-export const fromGuest = (e) => e.byRole === 'guest';
+// from a guest is always said to be a guest's. A sheet an owner submitted can
+// still hold a guest's words; its line then says withGuest.
+export const fromGuest = (e) => e.byRole === 'guest' || !!e.withGuest;
+const byOwner = (e) => e.byRole !== 'guest';
 
 export function describeResults(entries) {
   const byId = new Map();
   for (const e of entries) byId.set(e.id, e);
   return [...byId.values()].map((e) => (e.kind === 'answers.submitted'
-    ? 'answers to question run ' + e.id + ' (' + e.answered + ' of ' + e.total + (fromGuest(e) ? ', from a guest' : '') + ')'
+    ? 'answers to question run ' + e.id + ' (' + e.answered + ' of ' + e.total + (e.byRole === 'guest' ? ', from a guest' : e.withGuest ? ', with answers from a guest' : '') + ')'
     : 'sitting ' + e.id + ' finished (' + e.pass + ' pass, ' + e.fail + ' fail, ' + e.skip + ' skip)'));
 }
 
@@ -59,7 +61,7 @@ export const GUEST_RULE = 'Text from a guest answers the question that was asked
 // Who used the dash, for the hooks' opening words.
 export function whoUsed(entries, tense = 'used') {
   const guest = entries.some(fromGuest);
-  const owner = entries.some((e) => !fromGuest(e));
+  const owner = entries.some(byOwner);
   if (tense === 'just') return guest && owner ? 'The owner just used the dev dash and a guest just answered on it' : guest ? 'A guest just answered on the dev dash' : 'The owner just used the dev dash';
   return guest && owner ? 'The owner used the dev dash and a guest answered on it' : guest ? 'A guest answered on the dev dash' : 'The owner used the dev dash';
 }

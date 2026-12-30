@@ -11,7 +11,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, IS_REPO, DATA, git, config, localDay, addDays } from './root.mjs';
-import { validateRun, validateSitting, parseLogEntry, sittingSmokes, ID, DAY } from './validate.mjs';
+import { validateRun, validateSitting, parseLogEntry, sittingSmokes, forGuests, ID, DAY } from './validate.mjs';
 
 const cache = new Map();
 export function clearCache() { cache.clear(); }
@@ -337,10 +337,19 @@ function localDefs(checkout) {
     try {
       const st = fs.lstatSync(file);
       if (!st.isFile()) return;
-      found.push({ kind, id, file, mtime: st.mtimeMs, text: () => fs.readFileSync(file, 'utf8'), dir: path.dirname(file), from: checkout.main ? 'main checkout' : 'worktree ' + checkout.branch });
+      found.push({ kind, id, file, mtime: st.mtimeMs, text: () => fs.readFileSync(file, 'utf8'), dir: path.dirname(file), from: checkout.main ? 'main checkout' : 'worktree ' + checkout.branch, worktree: !checkout.main });
     } catch { /* gone */ }
   };
-  const ls = (rel) => { try { return fs.readdirSync(path.join(checkout.path, rel), { withFileTypes: true }); } catch { return []; } };
+  // The same rule as project pages: a folder is read only when it really lives
+  // inside the checkout, so a folder that is itself a link out reads nothing.
+  const ls = (rel) => {
+    try {
+      const home = fs.realpathSync(checkout.path);
+      const real = fs.realpathSync(path.join(checkout.path, rel));
+      if (!real.startsWith(home + path.sep)) return [];
+      return fs.readdirSync(real, { withFileTypes: true });
+    } catch { return []; }
+  };
   for (const e of ls(KINDS.runs.dir)) if (e.isFile() && e.name.endsWith('.json')) add('runs', e.name.slice(0, -5), path.join(checkout.path, KINDS.runs.dir, e.name));
   for (const e of ls(KINDS.sittings.dir)) if (e.isDirectory()) add('sittings', e.name, path.join(checkout.path, KINDS.sittings.dir, e.name, 'sitting.json'));
   for (const e of ls(KINDS.log.dir)) if (e.isFile() && /^\d{4}-\d{2}-\d{2}\.md$/.test(e.name)) add('log', e.name.slice(0, -3), path.join(checkout.path, KINDS.log.dir, e.name));
@@ -402,7 +411,7 @@ export function definitions() {
     const out = { runs: [], sittings: [], log: [] };
     for (const kind of ['runs', 'sittings']) {
       for (const c of chosen[kind].values()) {
-        const item = { id: c.id, from: c.from, file: c.mtime ? rel(c) : c.file, dir: c.dir || null, gitDir: c.gitDir || null, def: null, problems: [] };
+        const item = { id: c.id, from: c.from, worktree: !!c.worktree, file: c.mtime ? rel(c) : c.file, dir: c.dir || null, gitDir: c.gitDir || null, def: null, problems: [] };
         if (!ID.test(c.id)) item.problems.push('the name must be lowercase letters, digits and hyphens.');
         try {
           const def = JSON.parse(await c.text());
@@ -423,6 +432,11 @@ export function definitions() {
     return out;
   });
 }
+
+// A question run a guest may see and answer: it says it is for guests, and it
+// comes from the main checkout or the default branch. A run drafted in another
+// worktree is not merged yet, so only owners see it.
+export const offeredToGuests = (item) => !!item && !!item.def && forGuests(item.def) && !item.worktree;
 
 export async function findDef(kind, id) {
   if (!ID.test(String(id))) return null;

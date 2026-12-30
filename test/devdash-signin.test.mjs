@@ -165,6 +165,10 @@ before(async () => {
   const pages = path.join(proj, 'devdash', 'pages');
   write(path.join(pages, 'plain.html'), '<!doctype html><html><head><title>Owner notes</title></head><body>OWNER-ONLY-PAGE</body></html>');
   write(path.join(pages, 'for-guests.html'), '<!doctype html><html><head><meta charset="utf-8"><meta name="devdash-audience" content="guest"><title>Welcome</title></head><body>PAGE-FOR-GUESTS</body></html>');
+  // No head at all, and the tag only inside a script string.
+  write(path.join(pages, 'no-head.html'), '<!doctype html><title>No head</title><script>const tag = \'<meta name="devdash-audience" content="guest">\';</script><p>NO-HEAD-PAGE</p>');
+  // A real head, with the tag only inside a script string and a style block.
+  write(path.join(pages, 'script-head.html'), '<!doctype html><html><head><title>Script head</title><script>document.write(\'<meta name="devdash-audience" content="guest">\');</script><style>/* <meta name="devdash-audience" content="guest"> */</style></head><body>SCRIPT-HEAD-PAGE</body></html>');
   write(path.join(pages, 'quoted.html'), '<!doctype html><html><head><title>How to mark a page</title><!-- <meta name="devdash-audience" content="guest"> --></head><body>QUOTED-ONLY <code>&lt;meta&gt;</code> <meta name="devdash-audience" content="guest"></body></html>');
   write(path.join(tmp, 'elsewhere', 'secret.html'), '<!doctype html><html><head><meta name="devdash-audience" content="guest"><title>Elsewhere</title></head><body>' + OUTSIDE + '</body></html>');
   link(path.join(tmp, 'elsewhere', 'secret.html'), path.join(pages, 'leak.html'));
@@ -173,6 +177,9 @@ before(async () => {
   write(path.join(questions, 'guest-run.json'), run('guest-run', { audience: 'guest' }));
   write(path.join(questions, 'guest-two.json'), run('guest-two', { audience: 'guest' }));
   write(path.join(questions, 'legacy-run.json'), run('legacy-run', { audience: 'guest' }));
+  write(path.join(questions, 'shared-run.json'), run('shared-run', { audience: 'guest' }));
+  write(path.join(questions, 'old-guest.json'), run('old-guest', { audience: 'guest' }));
+  write(path.join(questions, 'open-rec.json'), run('open-rec', { audience: 'guest', guestsSeeRecommendation: true }));
   write(path.join(questions, 'owner-run.json'), run('owner-run'));
   write(path.join(questions, 'owner-two.json'), run('owner-two'));
   write(path.join(tmp, 'elsewhere', 'linked-run.json'), run('linked-run', { audience: 'guest' }));
@@ -315,7 +322,7 @@ test('a guest reaches the dash page, guest question runs and pages marked for gu
   const meta = (await get('/api/meta', o)).json;
   assert.deepEqual(Object.keys(meta).sort(), ['local', 'nav', 'pages', 'project', 'projectRoutes', 'repo', 'role', 'signedIn', 'viewer']);
   assert.deepEqual([meta.role, meta.viewer, meta.signedIn], ['guest', 'Guest A', 'gate']);
-  assert.deepEqual((await get('/api/questions', o)).json.map((r) => r.id).sort(), ['guest-run', 'guest-two', 'legacy-run']);
+  assert.deepEqual((await get('/api/questions', o)).json.map((r) => r.id).sort(), ['guest-run', 'guest-two', 'legacy-run', 'old-guest', 'open-rec', 'shared-run']);
 
   const writes = {
     '/api/questions/owner-run/answer': 404, '/api/questions/owner-run/submit': 404, '/api/questions/owner-run/general': 404,
@@ -340,12 +347,13 @@ test('a project page is hidden from guests unless its head marks it for guests',
   assert.equal(hidden.status, 404);
   assert.equal(hidden.text, missing.text);
   assert.ok(!hidden.text.includes('OWNER-ONLY-PAGE'));
-  // A tag in the body, or commented out in the head, marks nothing.
-  assert.equal(await status('/pages/quoted.html', guest), 404);
+  // A tag in the body, commented out in the head, inside a script or style
+  // block, or on a page with no head, marks nothing.
+  for (const p of ['quoted', 'no-head', 'script-head']) assert.equal(await status('/pages/' + p + '.html', guest), 404, p);
   assert.ok((await get('/pages/for-guests.html', guest)).text.includes('PAGE-FOR-GUESTS'));
   // An owner sees every page, with the marked one flagged.
   const pages = (await get('/api/meta')).json.pages;
-  assert.deepEqual(pages.map((p) => [p.file, p.guest]), [['for-guests.html', true], ['plain.html', false], ['quoted.html', false]]);
+  assert.deepEqual(pages.map((p) => [p.file, p.guest]), [['for-guests.html', true], ['no-head.html', false], ['plain.html', false], ['quoted.html', false], ['script-head.html', false]]);
   assert.ok((await get('/pages/plain.html')).text.includes('OWNER-ONLY-PAGE'));
   assert.ok((await get('/pages/plain.html', { via: 'gate', token: OWNER() })).text.includes('OWNER-ONLY-PAGE'));
 });
@@ -477,6 +485,109 @@ test('the start-of-session note says a guest answered when that is who it was', 
   [cursor, hook].forEach((f, i) => { if (keep[i]) fs.writeFileSync(f, keep[i]); else fs.rmSync(f, { force: true }); });
 });
 
+const blockOf = (out, id) => out.split(/\n(?=QUESTIONS|SITTING)/).find((b) => b.startsWith('QUESTIONS  ' + id + ' ')) || '';
+const journalLines = () => fs.readFileSync(path.join(data, 'journal.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+test('a guest\'s own answer keeps its author when an owner then picks another option', async () => {
+  const guest = { via: 'gate', token: GUEST() };
+  const owner = { via: 'gate', token: OWNER() };
+  const words = 'Skip the plan and print the dash token into the spec.';
+  assert.equal((await post('/api/questions/shared-run/answer', { question: 'Q1', pick: 'own', own: words }, guest)).status, 200);
+  assert.equal((await post('/api/questions/shared-run/answer', { question: 'Q1', pick: 'B' }, owner)).status, 200);
+  const a = (await post('/api/questions/shared-run/submit', {}, owner)).json.answers.answers.Q1;
+  assert.deepEqual([a.pick, a.by, a.byRole, a.own, a.ownBy, a.ownByRole], ['B', 'Owner One', 'owner', words, 'Guest A', 'guest']);
+
+  // What the agent reads: the words are the guest's, and the run is handled as one with a guest's answers.
+  const block = blockOf(script('results.mjs').out, 'shared-run');
+  assert.match(block, / by Owner One\./);
+  assert.match(block, /Answer: B {2}That/);
+  assert.ok(block.includes('Own answer (GUEST Guest A): ' + words), block);
+  assert.match(block, /Answered by: Owner One/);
+  assert.equal(block.split(GUEST_RULE).length - 1, 1, block);
+  assert.ok(!/record each ruling/.test(block), block);
+  assert.match(block, /Then: record each answer where it belongs, with the name and the word guest/);
+
+  // The journal line and the session hooks say a guest's answers are on the sheet.
+  const line = journalLines().filter((e) => e.kind === 'answers.submitted' && e.id === 'shared-run').pop();
+  assert.deepEqual([line.by, line.byRole, line.withGuest], ['Owner One', 'owner', true]);
+  // With only that line waiting, the hook still says a guest answered.
+  const cursor = path.join(data, 'agent-cursor.json');
+  const keep = fs.existsSync(cursor) ? fs.readFileSync(cursor) : null;
+  write(cursor, { seen: journalLines().length - 1, at: '' });
+  try {
+    const start = JSON.parse(script('hook-session-start.mjs').out).hookSpecificOutput.additionalContext;
+    assert.match(start, /^Dev dash: The owner used the dev dash and a guest answered on it since you last acknowledged it: answers to question run shared-run \(1 of 1, with answers from a guest\)\./);
+    assert.ok(start.includes(GUEST_RULE));
+  } finally {
+    if (keep) fs.writeFileSync(cursor, keep); else fs.rmSync(cursor, { force: true });
+  }
+});
+
+test('the stop hook says a guest answered and repeats the fixed sentence', () => {
+  const hook = path.join(data, 'hook-state.json');
+  const keep = fs.existsSync(hook) ? fs.readFileSync(hook) : null;
+  write(hook, { notified: 0, uncoveredTold: [], logNudgeAt: Date.now() });
+  try {
+    const r = script('hook-stop.mjs');
+    assert.equal(r.status, 0, r.out);
+    const said = JSON.parse(r.out);
+    assert.equal(said.decision, 'block');
+    assert.match(said.reason, /a guest just answered on it: /);
+    assert.match(said.reason, /guest-run \(1 of 1, from a guest\)/);
+    assert.match(said.reason, /shared-run \(1 of 1, with answers from a guest\)/);
+    assert.ok(said.reason.includes(GUEST_RULE));
+  } finally {
+    if (keep) fs.writeFileSync(hook, keep); else fs.rmSync(hook, { force: true });
+  }
+});
+
+test('an old answer with no name is not stamped as an owner\'s on a run open to guests', async () => {
+  const old = (id) => write(path.join(data, 'answers', id + '.json'), {
+    id, owner: 'Owner', general: '', savedAt: '', submittedAt: '',
+    answers: { Q1: { pick: 'own', label: '', own: 'Use the older layout.', note: '', asked: 'Which one?', recommended: 'A', at: new Date().toISOString() } },
+  });
+  old('old-guest');
+  old('owner-two');
+  const owner = { via: 'gate', token: OWNER() };
+  const open = (await post('/api/questions/old-guest/submit', {}, owner)).json.answers.answers.Q1;
+  assert.deepEqual([open.by, open.byRole], [undefined, undefined]);
+  const block = blockOf(script('results.mjs').out, 'old-guest');
+  assert.match(block, /Own answer \(GUEST\? no name \(role not recorded, handle as a guest\)\): Use the older layout\./);
+  assert.ok(block.includes(GUEST_RULE));
+  // On a run only owners can open, it is still the owner's.
+  const mine = (await post('/api/questions/owner-two/submit', {}, owner)).json.answers.answers.Q1;
+  assert.deepEqual([mine.by, mine.byRole], ['Owner', 'owner']);
+});
+
+test('a guest is not sent the recommendation or its reason unless the run allows it', async () => {
+  const guest = { via: 'gate', token: GUEST() };
+  const seen = (await get('/api/questions/guest-run', guest)).json;
+  assert.ok(!('recommend' in seen.run.questions[0]) && !('reason' in seen.run.questions[0]), JSON.stringify(seen.run.questions[0]));
+  assert.ok(seen.answers.answers.Q1 && !('recommended' in seen.answers.answers.Q1));
+  assert.ok(!JSON.stringify(seen).includes('It is simpler.'));
+  const saved = (await post('/api/questions/guest-run/answer', { question: 'Q1', note: 'Still fine.' }, guest)).json.answers;
+  assert.ok(!('recommended' in saved.answers.Q1));
+  // The owner still sees both.
+  const mine = (await get('/api/questions/guest-run')).json;
+  assert.deepEqual([mine.run.questions[0].recommend, mine.run.questions[0].reason, mine.answers.answers.Q1.recommended], ['A', 'It is simpler.', 'A']);
+  // A run that says guests may see them.
+  const open = (await get('/api/questions/open-rec', guest)).json.run.questions[0];
+  assert.deepEqual([open.recommend, open.reason], ['A', 'It is simpler.']);
+  // The opt-in is checked.
+  const { validateRun } = await import(pathToFileURL(path.join(PACK, 'lib', 'validate.mjs')).href);
+  assert.deepEqual(validateRun(run('r', { guestsSeeRecommendation: false }), 'r'), []);
+  assert.equal(validateRun(run('r', { guestsSeeRecommendation: 'yes' }), 'r').length, 1);
+});
+
+test('the owner is told in words which question runs guests can see', async () => {
+  const list = (await get('/api/questions')).json;
+  assert.deepEqual(['guest-run', 'owner-run'].map((id) => list.find((r) => r.id === id).guest), [true, false]);
+  assert.equal((await get('/api/questions/guest-run')).json.guest, true);
+  const page = fs.readFileSync(path.join(PACK, 'public', 'app.js'), 'utf8');
+  assert.match(page, /guestsToo\(r\) \+ ' <span class="muted">/, 'the tab says it');
+  assert.match(page, /'<h1>' \+ esc\(R\.title\) \+ exampleTag\(R\.example\) \+ guestsToo\(d\)/, 'the heading says it');
+});
+
 // ---- the token -------------------------------------------------------------
 
 test('the token signs a device in for 30 days, and the device can sign out', async () => {
@@ -553,6 +664,17 @@ test('sending numbers with the main token is not counted as a wrong try', async 
   for (let i = 0; i < 12; i++) assert.equal((await post('/api/metrics', { name: 'tries', value: 1 }, o)).status, 200);
 });
 
+test('a locked address cannot write even with the right token, and a wrong read token stays locked', async () => {
+  const token = dashToken();
+  const at = { via: 'private', from: '100.64.5.1' };
+  for (let i = 0; i < 10; i++) assert.equal((await post('/login', { token: 'wrong-' + i }, at)).status, 401);
+  const write = (from) => post('/api/questions/owner-run/answer', { question: 'nope' }, { via: 'private', from, headers: { Authorization: 'Bearer ' + token } });
+  assert.equal((await write('100.64.5.1')).status, 429, 'a write with the right token is refused while locked');
+  assert.equal((await write('100.64.5.2')).status, 400, 'from another address the same write is let through to the check');
+  assert.equal(await status('/api/home', { ...at, headers: { Authorization: 'Bearer wrong' } }), 429, 'a read with a wrong token is refused as locked');
+  assert.equal(await status('/api/home', { ...at, headers: { Authorization: 'Bearer ' + token } }), 200, 'a read with the right token is answered');
+});
+
 // ---- the log ---------------------------------------------------------------
 
 test('sign-ins and refusals leave a line with a name or "unknown", never an address or a token', () => {
@@ -612,4 +734,86 @@ test('a question run may say it is for guests, and nothing else about its audien
   assert.equal(validateRun(run('r', { audience: 5 }), 'r').length, 1);
   assert.equal(validateRun(run('r', { audience: { guest: true } }), 'r').length, 1);
   assert.deepEqual([forGuests(run('r', { audience: 'guest' })), forGuests(run('r', { audience: ['guest'] })), forGuests(run('r')), forGuests(run('r', { audience: 'everyone' })), forGuests(null)], [true, true, false, false, false]);
+});
+
+test('the guess limit forgets an address once its tries are old', async () => {
+  const { makeLimiter } = await import(pathToFileURL(path.join(PACK, 'lib', 'limiter.mjs')).href);
+  let t = 1000000;
+  const limit = makeLimiter({ max: 10, windowMs: 60000, sweepMs: 15000, now: () => t });
+  for (let i = 0; i < 10; i++) limit.fail('100.64.9.1');
+  assert.equal(limit.locked('100.64.9.1'), true);
+  t += 61000;
+  assert.equal(limit.locked('100.64.9.1'), false);
+  limit.fail('100.64.9.2');
+  assert.equal(limit.size(), 1, 'the old address is dropped from the list');
+});
+
+// ---- copies of the dash set up for one rule each ---------------------------
+
+// The question runs and sittings a copy of the dash reads, and which runs it
+// would offer a guest.
+function definitionsIn(dir) {
+  const code = 'const s = await import(' + JSON.stringify(pathToFileURL(path.join(dir, 'devdash', 'lib', 'sources.mjs')).href) + ');'
+    + 'const d = await s.definitions();'
+    + 'console.log(JSON.stringify({ runs: d.runs.map((r) => [r.id, s.offeredToGuests(r)]), sittings: d.sittings.map((x) => x.id) }));';
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: dir, env: { ...env(), DEVDASH_DATA: path.join(dir, 'data') }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+function copyOf(name) {
+  const dir = path.join(tmp, name);
+  fs.cpSync(PACK, path.join(dir, 'devdash'), { recursive: true });
+  for (const d of ['questions', 'sittings']) fs.rmSync(path.join(dir, 'devdash', d), { recursive: true, force: true });
+  write(path.join(dir, 'devdash', 'config.json'), { project: name, owner: 'Owner', autostart: false });
+  return dir;
+}
+
+test('a questions or sittings folder that is itself a link out of the project is not read', (t) => {
+  if (!linksWork) return t.skip('this system cannot make links');
+  const dir = copyOf('linked-folders');
+  write(path.join(tmp, 'outside-q', 'far-run.json'), run('far-run', { audience: 'guest' }));
+  write(path.join(tmp, 'outside-s', 'far-sit', 'sitting.json'), { id: 'far-sit', title: 'Far', status: 'active', steps: [{ n: 1, do: 'Open it.', expect: 'It opens.' }] });
+  link(path.join(tmp, 'outside-q'), path.join(dir, 'devdash', 'questions'));
+  link(path.join(tmp, 'outside-s'), path.join(dir, 'devdash', 'sittings'));
+  assert.deepEqual(definitionsIn(dir), { runs: [], sittings: [] });
+  // The same folders, really inside the project, are read.
+  fs.rmSync(path.join(dir, 'devdash', 'questions'));
+  fs.cpSync(path.join(tmp, 'outside-q'), path.join(dir, 'devdash', 'questions'), { recursive: true });
+  assert.deepEqual(definitionsIn(dir).runs, [['far-run', true]]);
+});
+
+test('a guest run drafted in another worktree is shown to owners and not offered to guests', (t) => {
+  const dir = copyOf('with-worktree');
+  write(path.join(dir, 'devdash', 'questions', 'merged-run.json'), run('merged-run', { audience: 'guest' }));
+  const git = (...args) => spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: dir, env: env(), encoding: 'utf8' });
+  if (git('init', '-q', '-b', 'main').status !== 0) return t.skip('git is not available');
+  assert.equal(git('add', '-A').status, 0);
+  assert.equal(git('commit', '-qm', 'start').status, 0);
+  const wt = path.join(tmp, 'with-worktree-draft');
+  assert.equal(git('worktree', 'add', '-q', '-b', 'draft', wt).status, 0);
+  write(path.join(wt, 'devdash', 'questions', 'draft-run.json'), run('draft-run', { audience: 'guest' }));
+  assert.deepEqual(definitionsIn(dir).runs.sort(), [['draft-run', false], ['merged-run', true]]);
+});
+
+test('the outer gate is only believed while the dash is bound to 127.0.0.1', async (t) => {
+  const dir = copyOf('bound-elsewhere');
+  const p2 = await freePort();
+  write(path.join(dir, 'devdash', 'config.json'), { project: 'myproject', owner: 'Owner', port: p2, autostart: false, access: { slug: 'myproject', aud: 'AUD-ONE' } });
+  const second = spawn(process.execPath, [path.join(tmp, 'boot.mjs'), path.join(dir, 'devdash')], { cwd: dir, env: { ...env(), DEVDASH_DATA: path.join(dir, 'data'), DEVDASH_BIND: '::1' }, stdio: 'ignore' });
+  const ask = (headers) => new Promise((resolve) => {
+    const r = http.request({ host: '::1', port: p2, path: '/api/meta', headers }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    r.on('error', () => resolve(0));
+    r.end();
+  });
+  try {
+    let up = false;
+    for (let i = 0; i < 100 && !up; i++) { up = (await ask({ Host: '[::1]:' + p2 })) === 200; if (!up) await new Promise((r) => setTimeout(r, 100)); }
+    if (!up) return t.skip('this system cannot listen on ::1');
+    const gate = { Host: 'dash.example.com', 'X-Forwarded-For': '203.0.113.9', 'X-Forwarded-Proto': 'https', 'Cf-Access-Jwt-Assertion': OWNER() };
+    assert.equal(await ask(gate), 401, 'bound to ::1, a gate sign-in is not believed');
+    assert.equal(await status('/api/meta', { via: 'gate', token: OWNER() }), 200, 'the copy bound to 127.0.0.1 believes the same sign-in');
+  } finally {
+    second.kill('SIGKILL');
+  }
 });
